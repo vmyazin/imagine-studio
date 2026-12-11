@@ -2,6 +2,7 @@ import { ratioValue } from '../shared/defaults.ts'
 import { useEffect, type CSSProperties } from 'react'
 import { ArrowDownToLine, Check, Copy, Heart, CornerUpLeft, RefreshCw, Trash2, X } from 'lucide-react'
 import type { GeneratedImage, Generation, ImageAction } from '../shared/types.ts'
+import { smartImageFilename } from '../shared/imageName.ts'
 import { CopyPromptButton } from './CopyPromptButton.tsx'
 
 export interface Selection {
@@ -257,7 +258,7 @@ export function Lightbox({ g, image, actions }: { g: Generation; image: Generate
             </button>
             <a
               href={image.file}
-              download={'imagine-' + g.id + '-' + image.index + '.png'}
+              download={smartImageFilename(g.params.prompt, g.id, image.index)}
               title="Download"
               aria-label="Download"
             >

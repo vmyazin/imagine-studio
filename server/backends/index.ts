@@ -14,6 +14,8 @@ export interface ImageRequest {
   quality: 'low' | 'medium' | 'high'
   referenceFiles: string[]
   outFile: string
+  // Position of this image within its batch (mock rendering varies siblings by it).
+  index?: number
   signal: AbortSignal
 }
 

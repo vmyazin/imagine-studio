@@ -184,7 +184,7 @@ export const mockBackend: ImageBackend = {
   name: 'mock',
   async generateOne(request) {
     const { size, outFile, signal, prompt } = request
-    const index = Number(basename(outFile, '.png')) || 0
+    const index = request.index ?? (Number(basename(outFile, '.png')) || 0)
     await delay(300 + index * 560, undefined, { signal })
     const image = request.action ? await transform(request, index) : await render(size, prompt, index, signal)
     const data = PNG.sync.write(image, { deflateLevel: 2 })

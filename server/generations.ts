@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 import type {
   Generation,
   GenerationParams,
@@ -17,6 +17,7 @@ import { mockBackend } from './backends/mock.ts'
 import { openaiBackend } from './backends/openai.ts'
 import type { Repository, StoredSettings } from './db.ts'
 import { compilePrompt, mapSize, upscaleSize } from './promptCompiler.ts'
+import { smartImageFilename } from '../src/shared/imageName.ts'
 
 function selectBackend(settings: StoredSettings) {
   if (process.env.MOCK_IMAGE_GEN === '1' || settings.backend === 'mock') return mockBackend
@@ -72,10 +73,7 @@ export class GenerationService {
     const id = randomUUID()
     const ref = { id, kind, file: id + '.png', createdAt: new Date().toISOString(), source: image.file }
     mkdirSync(directory, { recursive: true })
-    copyFileSync(
-      resolve(this.repo.directory, 'images', parent.id, index + '.png'),
-      resolve(directory, ref.file),
-    )
+    copyFileSync(this.imagePath(parent, image), resolve(directory, ref.file))
     this.repo.update((db) => {
       db.references.push(ref)
     })
@@ -181,7 +179,7 @@ export class GenerationService {
     return this.change(id, (g) => {
       for (const i of g.images) {
         if (i.status === 'pending') {
-          rmSync(resolve(this.repo.directory, 'images', id, i.index + '.png'), { force: true })
+          for (const file of this.imagePaths(id, i)) rmSync(file, { force: true })
           Object.assign(i, { status: 'error', error: 'Cancelled.' })
         }
       }
@@ -193,12 +191,47 @@ export class GenerationService {
     const g = this.repo.read().generations.find((g) => g.id === id)
     if (!g?.images.some((i) => i.index === index && i.status === 'done')) return false
     if (g.images.length === 1) return this.remove(id)
-    rmSync(resolve(this.repo.directory, 'images', id, index + '.png'), { force: true })
+    for (const file of this.imagePaths(id, g.images.find((i) => i.index === index)!))
+      rmSync(file, { force: true })
     this.change(id, (draft) => {
       draft.images = draft.images.filter((i) => i.index !== index)
       finalize(draft)
     })
     return true
+  }
+
+  // Candidate disk paths for an image: its stored file (legacy "<index>.png" or a
+  // smart name), plus both naming schemes so nothing is orphaned by deletion.
+  private imagePaths(id: string, image: GeneratedImage) {
+    const dir = resolve(this.repo.directory, 'images', id)
+    const names = new Set([image.index + '.png'])
+    const g = this.repo.read().generations.find((g) => g.id === id)
+    if (g) names.add(smartImageFilename(g.params.prompt, id, image.index))
+    const stored = this.storedName(id, image)
+    if (stored) names.add(stored)
+    return [...names].map((name) => resolve(dir, name))
+  }
+
+  private storedName(id: string, image: GeneratedImage) {
+    const prefix = '/images/' + id + '/'
+    if (!image.file?.startsWith(prefix)) return undefined
+    let stored: string
+    try {
+      stored = basename(decodeURIComponent(image.file.slice(prefix.length)))
+    } catch {
+      return undefined
+    }
+    return stored && stored !== '.' && stored !== '..' ? stored : undefined
+  }
+
+  private imagePath(g: Generation, image: GeneratedImage) {
+    const candidates = this.imagePaths(g.id, image)
+    const stored = this.storedName(g.id, image)
+    if (stored) {
+      const file = resolve(this.repo.directory, 'images', g.id, stored)
+      if (existsSync(file)) return file
+    }
+    return candidates.find((file) => existsSync(file)) ?? candidates[0]!
   }
 
   private enqueue(g: Generation, engine: ImageBackend, files: string[]) {
@@ -252,6 +285,7 @@ export class GenerationService {
       if (ratio < 1) size.width = Math.round(size.height * ratio)
     }
     const transform = g.transform
+    const name = smartImageFilename(p.prompt, g.id, index)
     if (transform?.action.startsWith('upscale')) {
       Object.assign(
         size,
@@ -271,10 +305,11 @@ export class GenerationService {
         quality: p.speed === 'fast' ? 'low' : 'high',
         referenceFiles,
         signal,
-        outFile: resolve(dir, index + '.png'),
+        index,
+        outFile: resolve(dir, name),
       })
       signal.throwIfAborted()
-      return { index, status: 'done', file: `/images/${g.id}/${index}.png`, ...dimensions }
+      return { index, status: 'done', file: '/images/' + g.id + '/' + encodeURIComponent(name), ...dimensions }
     } catch (e) {
       const error = signal.aborted
         ? 'Generation timed out.'
