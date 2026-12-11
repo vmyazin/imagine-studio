@@ -2,6 +2,7 @@ import { ratioValue } from '../shared/defaults.ts'
 import { useEffect, type CSSProperties } from 'react'
 import { ArrowDownToLine, Check, Copy, Heart, CornerUpLeft, RefreshCw, Trash2, X } from 'lucide-react'
 import type { GeneratedImage, Generation, ImageAction } from '../shared/types.ts'
+import { CopyPromptButton } from './CopyPromptButton.tsx'
 
 export interface Selection {
   id: string
@@ -35,7 +36,10 @@ function Details({ g, actions }: { g: Generation; actions: Actions }) {
   ]
   return (
     <>
-      <p className="description">{p.prompt}</p>
+      <div className="prompt-line">
+        <p className="description">{p.prompt}</p>
+        <CopyPromptButton text={p.prompt} />
+      </div>
       <div className="tags">
         {g.action && (
           <button title="View parent" onClick={() => actions.parent(g)}>

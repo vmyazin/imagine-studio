@@ -269,6 +269,18 @@ article { display: grid; grid-template-columns: minmax(0,1fr) var(--rail); gap: 
 .tile:hover button, .tile:focus-within button, article:hover .row-actions, article:focus-within .row-actions { opacity: 1; }
 .tile svg { width: 18px; }
 .metadata { min-width: 0; padding-top: 4px; }
+.prompt-line { display: flex; align-items: flex-start; gap: 6px; }
+.prompt-line .description { flex: 1; min-width: 0; }
+.copy-prompt {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: -3px -4px 0 0;
+  border-radius: 7px;
+  color: var(--secondary);
+}
+.copy-prompt svg { width: 15px; height: 15px; }
+.copy-prompt.copied, .copy-prompt.copied:hover:enabled { color: var(--accent); background: var(--selected); }
 .description { color: var(--ink); font-size: 15px; font-weight: 480; line-height: 1.52; overflow-wrap: anywhere; margin: 0; }
 .metadata .description { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 .tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 12px; }
