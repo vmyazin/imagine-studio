@@ -1,3 +1,7 @@
+import { join } from 'node:path'
+import multer from 'multer'
+import { studioRoutes } from './routes.ts'
+import { InvalidInput } from './generations.ts'
 import express, { type ErrorRequestHandler } from 'express'
 import type { Settings, StudioStatus } from '../src/shared/types.ts'
 import { settingsSchema, type Repository, type StoredSettings } from './db.ts'
@@ -15,13 +19,29 @@ function publicSettings({ backend, theme, codexModel, openaiApiKey }: StoredSett
 export function createApp(repo: Repository, loginStatus = codexLoginStatus) {
   const app = express()
   app.disable('x-powered-by')
-  app.use('/api', express.json({ limit: '16kb' }))
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    const origin = req.headers.origin
+    if (
+      !['localhost', '127.0.0.1', '::1', '[::1]'].includes(req.hostname) ||
+      (origin && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin))
+    ) {
+      return res.sendStatus(403)
+    }
+    next()
+  })
+  app.use('/api', express.json({ limit: '64kb' }), studioRoutes(repo))
 
   app.get('/api/status', async (_req, res) => {
     const codex = await loginStatus()
     const { backend } = repo.read().settings
     const mock = process.env.MOCK_IMAGE_GEN === '1' || backend === 'mock'
-    res.json({ backend: mock ? 'mock' : backend, mock, codex } satisfies StudioStatus)
+    res.json({
+      backend: mock ? 'mock' : backend,
+      mock,
+      codex,
+      forcedMock: process.env.MOCK_IMAGE_GEN === '1' || undefined,
+    } satisfies StudioStatus)
   })
 
   app.get('/api/settings', (_req, res) => {
@@ -43,12 +63,15 @@ export function createApp(repo: Repository, loginStatus = codexLoginStatus) {
   })
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown endpoint' }))
-  app.use('/images', express.static('data/images'))
+  app.use('/images', express.static(join(repo.directory, 'images')))
   app.use(express.static('dist'))
 
   // Do not log or echo request bodies, filesystem paths, or parser messages.
   const handleError: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) return next(error)
+    if (error instanceof InvalidInput) return res.status(400).json({ error: error.message })
+    if (error instanceof multer.MulterError)
+      return res.status(400).json({ error: 'Invalid upload. Limit 16 MB.' })
     const status = error.status === 400 || error.status === 413 ? error.status : 500
     res.status(status).json({ error: status === 500 ? 'Server error' : 'Invalid request' })
   }
