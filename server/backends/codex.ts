@@ -85,14 +85,14 @@ async function discover(dir: string, events: string, start: number, req: ImageRe
       if (!roots.some((root) => path.startsWith(root + sep))) continue
       const info = await stat(path)
       if (!info.isFile() || info.mtimeMs < start - 1000 || info.size > 32 * 1024 * 1024) continue
-      return await saveImage(await readFile(path), req)
+      return await saveImage(await readFile(path), req, { fit: true })
     } catch {
       /* missing or invalid candidate */
     }
   }
   for (const data of encoded.reverse()) {
     try {
-      return await saveImage(Buffer.from(data, 'base64'), req)
+      return await saveImage(Buffer.from(data, 'base64'), req, { fit: true })
     } catch {
       /* try next */
     }

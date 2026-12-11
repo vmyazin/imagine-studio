@@ -20,11 +20,13 @@ import type {
   StudioStatus,
   StylePreset,
 } from '../shared/types.ts'
-import { defaults } from '../shared/defaults.ts'
-import { Preferences, PresetList } from './Preferences.tsx'
+import { defaults, mergeStyles } from '../shared/defaults.ts'
+import Personalize from './Personalize.tsx'
+import Organize from './Organize.tsx'
+import { Preferences } from './Preferences.tsx'
 import Controls, { applyPreset } from './Controls.tsx'
 import { Gallery, Lightbox, type Actions, type Selection } from './Gallery.tsx'
-import { api, useFeed } from './api.ts'
+import { api, upload, useFeed } from './api.ts'
 
 const navigation = {
   Create: PaintbrushVertical,
@@ -62,9 +64,13 @@ export default function App() {
   const input = useRef<HTMLInputElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const header = useRef<HTMLElement>(null)
-  const dark = settings?.theme === 'dark'
+  const theme = settings?.theme ?? document.documentElement.dataset.theme
+  const dark = theme === 'dark'
+  const preset = presets.find((p) => p.id === params.stylePresetId)
+  const styles = mergeStyles(params, preset?.styleReferenceIds)
+  const subjects = params.referenceImageIds
   const current = items.find((g) => g.id === selection?.id)
-  const image = current?.images[selection?.index ?? -1]
+  const image = current?.images.find((i) => i.index === selection?.index)
   const viewing = !!(current && image?.file)
   const filtered = items.filter((g) => g.params.prompt.toLowerCase().includes(query.trim().toLowerCase()))
 
@@ -75,13 +81,10 @@ export default function App() {
         if (!active) return
         setSettings(data)
         setPresets(list)
-        const draft = readDraft()
-        if (
-          !localStorage.getItem(storage) ||
-          (draft.stylePresetId && !list.some((s) => s.id === draft.stylePresetId))
-        ) {
-          setParams((p) => ({ ...p, ...applyPreset(list.find((s) => s.isDefault)) }))
-        }
+        const initial = list.find((s) => s.isDefault)
+        setParams((p) =>
+          initial || !list.some((s) => s.id === p.stylePresetId) ? { ...p, ...applyPreset(initial) } : p,
+        )
       })
       .catch(() => setError('Could not load settings. Check the local server.'))
     return () => {
@@ -89,10 +92,18 @@ export default function App() {
     }
   }, [])
   useEffect(() => {
-    if (settings) localStorage.setItem(storage, JSON.stringify({ ...params, prompt: undefined }))
+    if (!settings) return
+    document.documentElement.dataset.theme = settings.theme
+    try {
+      localStorage.setItem('imagine.theme', settings.theme)
+      localStorage.setItem(storage, JSON.stringify({ ...params, prompt: undefined }))
+    } catch {
+      /* Storage can be disabled in private browsing. */
+    }
   }, [params, settings])
   useEffect(() => {
     let active = true
+    if (page !== 'Settings') return
     api<StudioStatus>('status')
       .then((data) => {
         if (active) setStatus(data)
@@ -102,6 +113,14 @@ export default function App() {
       active = false
     }
   }, [settings?.backend, page])
+  useEffect(() => {
+    const element = header.current!
+    const observer = new ResizeObserver(() => {
+      element.parentElement?.style.setProperty('--header-height', element.offsetHeight + 'px')
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
   useEffect(() => {
     if (!open) return
     const outside = (e: PointerEvent) => {
@@ -157,22 +176,29 @@ export default function App() {
       await refresh()
     })
   }
-  async function attach(blobs: Blob[]) {
-    if (params.referenceImageIds.length + params.styleReferenceIds.length + blobs.length > 16)
-      throw new Error('Use up to 16 references.')
-    const ids = []
-    for (const blob of blobs) {
-      const form = new FormData()
-      form.append('file', blob)
-      ids.push((await api<ReferenceImage>('references', 'POST', form)).id)
-    }
-    change({ referenceImageIds: [...params.referenceImageIds, ...ids] })
+  async function attach(files: File[]) {
+    if (subjects.length + styles.length + files.length > 16) throw new Error('Use up to 16 references.')
+    const ids = await upload(files, 'image')
+    change({ referenceImageIds: [...subjects, ...ids] })
     navigate('Create')
     input.current?.focus()
   }
+
+  function editReference(id: string, role?: 'image' | 'style') {
+    const without = (ids: string[] = []) => ids.filter((x) => x !== id)
+    const excluded = without(params.excludedStyleReferenceIds)
+    if (role !== 'style' && preset?.styleReferenceIds.includes(id)) excluded.push(id)
+    change({
+      referenceImageIds: role === 'image' ? [...without(subjects), id] : without(subjects),
+      styleReferenceIds:
+        role === 'style' ? [...without(params.styleReferenceIds), id] : without(params.styleReferenceIds),
+      excludedStyleReferenceIds: excluded,
+    })
+  }
+
   function savePreset(name: string) {
     return run(async () => {
-      const { stylize, weird, variety, aspectRatio, mode, styleReferenceIds } = params
+      const { stylize, weird, variety, aspectRatio, mode } = params
       const preset = await api<StylePreset>('presets', 'POST', {
         name,
         stylize,
@@ -180,26 +206,38 @@ export default function App() {
         variety,
         aspectRatio,
         mode,
-        styleReferenceIds,
+        styleReferenceIds: styles,
       })
       setPresets([preset, ...presets])
-      change({ stylePresetId: preset.id })
+      change({ ...applyPreset(preset), styleReferenceIds: [] })
     })
   }
-  function updatePreset(preset: StylePreset, remove: boolean) {
-    void run(async () => {
-      await api(
-        'presets/' + preset.id,
-        remove ? 'DELETE' : 'PUT',
-        remove ? undefined : { isDefault: !preset.isDefault },
-      )
-      setPresets(await api('presets'))
-      if (remove && preset.id === params.stylePresetId) change(applyPreset())
-      if (!remove && !preset.isDefault) change(applyPreset(preset))
+  function request(path: string, data?: unknown, show = false) {
+    return run(async () => {
+      await api('generations/' + path, 'POST', data)
+      if (show) navigate('Create')
+      await refresh()
     })
   }
   const actions: Actions = {
     select,
+    busy,
+    retry: (g, index) => request(g.id + '/images/' + index + '/retry'),
+    cancel: (g) => request(g.id + '/cancel'),
+    derive: (g, index, action) =>
+      request(g.id + '/images/' + index + '/actions', { action, batchSize: params.batchSize }, true),
+    parent: (g) => {
+      const source = items.find((x) => x.id === g.parentId)
+      if (!source) return setError('The parent batch was deleted.')
+      const target = source.images.find((i) => i.index === g.parentIndex && i.file)
+      if (target) select({ id: source.id, index: target.index })
+      else {
+        navigate('Create')
+        requestAnimationFrame(() =>
+          document.getElementById('batch-' + source.id)?.scrollIntoView({ block: 'center' }),
+        )
+      }
+    },
     favorite: (g, i) =>
       run(async () => {
         await api('generations/' + g.id + '/images/' + i.index, 'PUT', { favorite: !i.favorite })
@@ -215,14 +253,59 @@ export default function App() {
     rerun: (g) => generate(g.id),
     usePrompt: (g) => {
       navigate('Create')
-      setParams({ ...g.params, stylePresetId: presets.find((p) => p.id === g.params.stylePresetId)?.id })
+      const currentPreset = presets.find((p) => p.id === g.params.stylePresetId)
+      const pins = currentPreset?.styleReferenceIds ?? []
+      // Keep the original set even if the preset has since gained new pins.
+      setParams({
+        ...g.params,
+        stylePresetId: currentPreset?.id,
+        styleReferenceIds: g.params.styleReferenceIds.filter((id) => !pins.includes(id)),
+        excludedStyleReferenceIds: pins.filter((id) => !g.params.styleReferenceIds.includes(id)),
+      })
       input.current?.focus()
     },
-    useImage: (url) => run(async () => attach([await (await fetch(url)).blob()])),
+    useImage: (g, index, kind) =>
+      run(async () => {
+        const { stylize, weird, variety, mode, stylePresetId } = g.params
+        const next = presets.find((p) => p.id === stylePresetId)
+        const draft =
+          kind === 'style'
+            ? {
+                ...params,
+                stylize,
+                weird,
+                variety,
+                mode,
+                stylePresetId: next?.id,
+                excludedStyleReferenceIds: [],
+              }
+            : params
+        const ref = await api<ReferenceImage>(
+          'generations/' + g.id + '/images/' + index + '/reference',
+          'POST',
+          { kind },
+        )
+        const key = kind === 'style' ? 'styleReferenceIds' : 'referenceImageIds'
+        const other = kind === 'style' ? 'referenceImageIds' : 'styleReferenceIds'
+        const updated = {
+          ...draft,
+          [key]: Array.from(new Set([...draft[key], ref.id])),
+          [other]: draft[other].filter((id) => id !== ref.id),
+        }
+        if (
+          updated.referenceImageIds.length +
+            mergeStyles(updated, (kind === 'style' ? next : preset)?.styleReferenceIds).length >
+          16
+        )
+          throw new Error('Use up to 16 references.')
+        setParams(updated)
+        navigate('Create')
+        input.current?.focus()
+      }),
   }
 
   return (
-    <div className={'studio' + (viewing ? ' viewing' : '')} data-theme={settings?.theme}>
+    <div className={'studio' + (viewing ? ' viewing' : '')} data-theme={theme}>
       <aside>
         <div className="brand">
           <img width="29" height="29" src="/mark.svg" alt="" />
@@ -249,6 +332,11 @@ export default function App() {
           {dark ? 'Light mode' : 'Dark mode'}
         </button>
       </aside>
+      {(error || offline) && (
+        <button className="alert" role="alert" onClick={() => setError('')}>
+          {error || 'Local server unavailable. Reconnecting…'} <X />
+        </button>
+      )}
       <main>
         <header ref={header}>
           <div className="compose">
@@ -256,7 +344,7 @@ export default function App() {
               className="prompt"
               onSubmit={(e) => {
                 e.preventDefault()
-                if (params.prompt.trim() && !busy) void generate()
+                if (settings && params.prompt.trim() && !busy) void generate()
               }}
             >
               <input
@@ -306,25 +394,37 @@ export default function App() {
                 <span>Generate</span>
               </button>
             </form>
-            {params.referenceImageIds.length > 0 && (
-              <div className="refs">
-                {params.referenceImageIds.map((id) => (
-                  <button
-                    title="Remove reference"
-                    key={id}
-                    onClick={() =>
-                      change({ referenceImageIds: params.referenceImageIds.filter((x) => x !== id) })
-                    }
-                  >
-                    <img src={'/api/references/' + id} alt="Reference" />
+            {(preset || subjects.length + styles.length > 0) && (
+              <div className="attachments">
+                {preset && (
+                  <button className="badge" title="Remove preset" onClick={() => change(applyPreset())}>
+                    <SwatchBook />
+                    {preset.name}
                     <X />
                   </button>
-                ))}
+                )}
+                {[...subjects, ...styles].map((id) => {
+                  const subject = subjects.includes(id)
+                  return (
+                    <div key={id}>
+                      <button
+                        title={'Switch to ' + (subject ? 'Style' : 'Subject')}
+                        onClick={() => editReference(id, subject ? 'style' : 'image')}
+                      >
+                        <img src={'/api/references/' + id} alt="" />
+                        {subject ? 'Subject' : 'Style'}
+                      </button>
+                      <button aria-label="Remove reference" onClick={() => editReference(id)}>
+                        <X />
+                      </button>
+                    </div>
+                  )
+                })}
               </div>
             )}
             {open && <Controls params={params} presets={presets} change={change} save={savePreset} />}
           </div>
-          <label className="search">
+          <label className={'search' + (page === 'Organize' ? ' visible' : '')}>
             <Search />
             <input
               type="search"
@@ -339,16 +439,21 @@ export default function App() {
               }}
             />
           </label>
-          {(error || offline) && (
-            <button className="alert" role="alert" onClick={() => setError('')}>
-              {error || 'Local server unavailable. Reconnecting…'} <X />
-            </button>
-          )}
         </header>
         {viewing && <Lightbox g={current} image={image} actions={actions} />}
-        {(page === 'Create' || page === 'Organize') &&
+        {page === 'Organize' && (
+          <Organize
+            items={items}
+            query={query}
+            clear={() => setQuery('')}
+            run={run}
+            refresh={refresh}
+            actions={actions}
+          />
+        )}
+        {page === 'Create' &&
           (filtered.length ? (
-            <Gallery items={filtered} actions={actions} organized={page === 'Organize'} />
+            <Gallery items={filtered} actions={actions} />
           ) : (
             <section className="empty">
               <img className="prints" src="/prints.svg" alt="" />
@@ -369,9 +474,16 @@ export default function App() {
             </section>
           ))}
         {page === 'Personalize' && (
-          <PresetList
+          <Personalize
             presets={presets}
-            updatePreset={updatePreset}
+            busy={busy}
+            run={run}
+            params={{ ...params, styleReferenceIds: styles }}
+            reload={(list, updated) => {
+              setPresets(list)
+              if (preset && !list.some((s) => s.id === preset.id)) change(applyPreset())
+              else if (updated && updated.id === preset?.id) change(applyPreset(updated))
+            }}
             choose={(s) => {
               change(applyPreset(s))
               navigate('Create')

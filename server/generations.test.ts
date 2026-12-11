@@ -1,6 +1,8 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PNG } from 'pngjs'
+import type { ImageRequest } from './backends/index.ts'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { defaults } from '../src/shared/defaults.ts'
 import type { Generation } from '../src/shared/types.ts'
@@ -77,4 +79,147 @@ it('finishes as error after all images time out', async () => {
       error: 'Generation timed out.',
     }),
   )
+})
+
+function recorder(name: 'mock' | 'openai' = 'mock') {
+  const calls: ImageRequest[] = []
+  const service = new GenerationService(repo, () => ({
+    name,
+    async generateOne(req) {
+      calls.push(req)
+      writeFileSync(req.outFile, PNG.sync.write(new PNG({ width: 8, height: 4 })))
+      return req.size
+    },
+  }))
+  return { service, calls }
+}
+async function completed(id: string) {
+  const get = () => repo.read().generations.find((g) => g.id === id)!
+  await vi.waitFor(() => expect(get().status).toBe('done'))
+  return get()
+}
+
+it.each(['vary-subtle', 'vary-strong'] as const)(
+  'anchors %s to the selected slot and uses the requested batch size',
+  async (action) => {
+    const { service, calls } = recorder()
+    const parent = await completed(service.start(params).id)
+    calls.length = 0
+    const child = await completed(service.derive(parent, 2, action, 2).id)
+    expect(child).toMatchObject({
+      parentId: parent.id,
+      parentIndex: 2,
+      action,
+      params: { batchSize: 2, variety: action === 'vary-strong' ? 85 : 15 },
+    })
+    expect(calls).toHaveLength(2)
+    expect(calls[0]!.prompt).toMatch(action === 'vary-subtle' ? /subtle variations/ : /strong variation/)
+    expect(calls[0]!.prompt).not.toBe(calls[1]!.prompt)
+    const ref = repo.read().references[0]!
+    expect(ref.source).toBe(parent.images[2]!.file)
+    expect(calls[0]!.referenceFiles).toEqual([join(repo.directory, 'references', ref.file)])
+    await service.remove(parent.id)
+    expect(readFileSync(calls[0]!.referenceFiles[0]!)).toEqual(
+      PNG.sync.write(new PNG({ width: 8, height: 4 })),
+    )
+    expect(service.derive(child, 0, action).images).toHaveLength(4)
+    await completed(repo.read().generations[0]!.id)
+  },
+)
+
+it.each(['mock', 'openai'] as const)(
+  'upscales with one high quality reference edit using %s sizing',
+  async (name) => {
+    const { service, calls } = recorder(name)
+    const parent = await completed(service.start({ ...params, batchSize: 1 }).id)
+    const child = await completed(service.derive(parent, 0, 'upscale-creative').id)
+    expect(child).toMatchObject({
+      parentId: parent.id,
+      action: 'upscale-creative',
+      params: { batchSize: 1, speed: 'quality' },
+    })
+    expect(calls).toHaveLength(2)
+    expect(calls[1]!.referenceFiles).toHaveLength(1)
+    expect(calls[1]!.quality).toBe('high')
+    expect(calls[1]!.prompt).toContain('fine detail')
+    expect(calls[1]!.size).toEqual(
+      name === 'mock' ? { width: 3072, height: 1728 } : { width: 3840, height: 2160 },
+    )
+    await completed(service.start(child.params, child).id)
+    expect(calls[2]!.prompt).toBe(calls[1]!.prompt)
+    expect(calls[2]!.size).toEqual(calls[1]!.size)
+  },
+)
+
+it('merges pinned and user styles after subjects, respecting role changes and per-prompt removals', async () => {
+  const { service, calls } = recorder()
+  const ids = ['a', 'b', 'c', 'd']
+  mkdirSync(join(repo.directory, 'references'))
+  repo.update((db) => {
+    db.references = ids.map((id) => ({
+      id,
+      file: id + '.png',
+      kind: id === 'a' ? 'image' : 'style',
+      createdAt: '',
+    }))
+    db.presets.push({
+      ...defaults,
+      name: 'Sun',
+      createdAt: '',
+      id: 'sun',
+      promptModifiers: 'glow',
+      negative: 'type',
+      styleReferenceIds: ['a', 'b', 'c', 'd'],
+    })
+  })
+  const g = await completed(
+    service.start({
+      ...params,
+      batchSize: 1,
+      stylePresetId: 'sun',
+      referenceImageIds: ['a'],
+      styleReferenceIds: ['c'],
+      excludedStyleReferenceIds: ['d'],
+    }).id,
+  )
+  expect(g.params.styleReferenceIds).toEqual(['c', 'b'])
+  expect(calls[0]!.referenceFiles).toEqual(
+    ['a', 'c', 'b'].map((id) => join(repo.directory, 'references', id + '.png')),
+  )
+  expect(calls[0]!.prompt).toContain('first 1 attached image(s) as subject')
+  expect(calls[0]!.prompt).toContain('last 2 attached image(s) for style only')
+})
+
+it('retries just one failed index and preserves completed sibling files and favorites', async () => {
+  const calls: string[] = []
+  const service = new GenerationService(repo, () => ({
+    name: 'mock',
+    async generateOne(req) {
+      calls.push(req.outFile)
+      if (calls.length === 2) throw new Error()
+      return req.size
+    },
+  }))
+  const { id } = service.start({ ...params, batchSize: 2 })
+  await vi.waitFor(() => expect(repo.read().generations[0]?.status).toBe('partial'))
+  service.change(id, (g) => {
+    g.images[0]!.favorite = true
+  })
+  expect(() => service.retry(id, 0)).toThrow()
+  expect(service.retry(id, 1).status).toBe('running')
+  const g = await completed(id)
+  expect(calls).toHaveLength(3)
+  expect(calls[2]).toBe(calls[1])
+  expect(g.images[0]?.favorite).toBe(true)
+  expect(g.error).toBeUndefined()
+})
+
+it('removes one file without renumbering the remaining images', async () => {
+  const { service } = recorder()
+  const g = await completed(service.start({ ...params, batchSize: 2 }).id)
+  await service.removeImage(g.id, 0)
+  expect(readdirSync(join(repo.directory, 'images', g.id))).toEqual(['1.png'])
+  expect(repo.read().generations[0]?.images.map((i) => i.index)).toEqual([1])
+  await service.removeImage(g.id, 1)
+  expect(repo.read().generations).toEqual([])
 })

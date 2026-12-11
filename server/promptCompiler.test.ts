@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { defaults } from '../src/shared/defaults.ts'
-import { compilePrompt, mapSize } from './promptCompiler.ts'
+import { defaults, ratios } from '../src/shared/defaults.ts'
+import { compilePrompt, mapSize, upscaleSize } from './promptCompiler.ts'
 
 it.each([
   ['1:1', 1024, 1024],
@@ -54,4 +54,32 @@ it('varies only when requested', () => {
   expect(hints(0).size).toBe(1)
   expect(hints(30).size).toBe(4)
   expect(compilePrompt(defaults)).not.toMatch(/Avoid|variation|raw/)
+})
+
+it('combines distinct style pins and labels their positions after subject attachments', () => {
+  const result = compilePrompt(
+    { ...defaults, referenceImageIds: ['subject'], styleReferenceIds: ['blue', 'red'] },
+    {
+      ...defaults,
+      name: 'Lake',
+      id: 'one',
+      createdAt: '',
+      promptModifiers: 'grain',
+      negative: 'text',
+      styleReferenceIds: ['blue', 'green', 'subject'],
+    },
+  )
+  expect(result).toContain('first 1 attached image(s) as subject')
+  expect(result).toContain('last 3 attached image(s) for style only')
+})
+
+it.each(ratios)('maximizes the exact %s upscale within the model limits', (ratio) => {
+  const [w, h] = ratio.split(':').map(Number) as [number, number]
+  const { width, height } = upscaleSize(ratio)
+  expect(width * h).toBe(height * w)
+  expect(width % 16).toBe(0)
+  expect(height % 16).toBe(0)
+  const fits = (x: number, y: number) => Math.max(x, y) <= 3840 && x * y <= 8294400
+  expect(fits(width, height)).toBe(true)
+  expect(fits(width + w * 16, height + h * 16)).toBe(false)
 })

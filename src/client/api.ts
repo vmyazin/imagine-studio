@@ -16,11 +16,15 @@ export function useFeed() {
   const [items, setItems] = useState<Generation[]>([])
   const [offline, setOffline] = useState(false)
   const revision = useRef(0)
+  // An event can arrive while the first history request is in flight. Keep
+  // polling until we have obtained a complete, current snapshot as well.
+  const synced = useRef(false)
   const refresh = useCallback(async () => {
     const version = ++revision.current
     try {
       const result = await api<Generation[]>('generations')
       if (version === revision.current) {
+        synced.current = true
         setItems(result)
         setOffline(false)
       }
@@ -34,7 +38,10 @@ export function useFeed() {
       return () => clearInterval(timer)
     }
     const stream = new EventSource('/api/events')
-    stream.onopen = refresh
+    stream.onopen = () => {
+      synced.current = false
+      void refresh()
+    }
     stream.onmessage = (event) => {
       revision.current++
       const next: Generation = JSON.parse(event.data)
@@ -48,7 +55,7 @@ export function useFeed() {
       setItems((old) => old.filter((g) => g.id !== e.data))
     })
     const timer = setInterval(() => {
-      if (stream.readyState !== EventSource.OPEN) void refresh()
+      if (!synced.current || stream.readyState !== EventSource.OPEN) void refresh()
     }, 2000)
     return () => {
       clearInterval(timer)
@@ -62,3 +69,15 @@ export function useFeed() {
   }, [items, refresh])
   return { items, refresh, offline }
 }
+
+export async function upload(files: File[], kind: 'image' | 'style') {
+  const ids: string[] = []
+  for (const file of files) {
+    const form = new FormData()
+    form.set('file', file)
+    form.set('kind', kind)
+    ids.push((await api<{ id: string }>('references', 'POST', form)).id)
+  }
+  return ids
+}
+export type Run = (work: () => Promise<void>) => Promise<boolean>

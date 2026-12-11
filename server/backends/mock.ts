@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { setImmediate, setTimeout as delay } from 'node:timers/promises'
 import { PNG } from 'pngjs'
-import type { ImageBackend, ImageSize } from './index.ts'
+import type { ImageBackend, ImageSize, ImageRequest } from './index.ts'
 
 // Small procedural landscape prints. Heights and reflections share the same
 // seeded terrain, so a rerun is reproducible but siblings get different views.
@@ -143,12 +143,50 @@ async function render(size: ImageSize, prompt: string, index: number, signal: Ab
   return png
 }
 
+// Bilinear resampling keeps the selected composition recognizable. Strong
+// variations also change the crop and channel balance for each sibling.
+async function transform({ referenceFiles, signal, size, action }: ImageRequest, index: number) {
+  const src = PNG.sync.read(await readFile(referenceFiles[0]!, { signal }))
+  const dst = new PNG(size)
+  const strength = action === 'vary-strong' ? 1 : action === 'vary-subtle' ? 0.32 : 0
+  const tint = [
+    [35, 5, -40],
+    [-45, 8, 36],
+    [12, -25, 45],
+    [-10, 30, -20],
+  ][index % 4]!
+  const zoom = 1 - strength * (0.07 + index * 0.055)
+  const contrast = action === 'upscale-creative' ? 1.13 : 1
+  for (let y = 0; y < size.height; y++) {
+    if (y % 64 === 0) await setImmediate(undefined, { signal })
+    const v = ((y / size.height) * zoom + (1 - zoom) * 0.5) * (src.height - 1)
+    for (let x = 0; x < size.width; x++) {
+      const u = ((x / size.width) * zoom + (1 - zoom) * (index % 2)) * (src.width - 1)
+      const i = (Math.floor(v) * src.width + Math.floor(u)) * 4
+      const j = (y * size.width + x) * 4
+      const a = u % 1,
+        b = v % 1
+      const dx = src.width > 1 ? 4 : 0
+      const dy = src.height > 1 ? 4 * src.width : 0
+      for (let c = 0; c < 4; c++) {
+        const top = src.data[i + c]! * (1 - a) + src.data[i + c + dx]! * a
+        const bottom = src.data[i + c + dy]! * (1 - a) + src.data[i + c + dy + dx]! * a
+        const value = top * (1 - b) + bottom * b
+        dst.data[j + c] =
+          c === 3 ? value : Math.max(0, Math.min(255, 128 + (value - 128) * contrast + tint[c]! * strength))
+      }
+    }
+  }
+  return dst
+}
+
 export const mockBackend: ImageBackend = {
   name: 'mock',
-  async generateOne({ size, outFile, signal, prompt }) {
+  async generateOne(request) {
+    const { size, outFile, signal, prompt } = request
     const index = Number(basename(outFile, '.png')) || 0
     await delay(300 + index * 560, undefined, { signal })
-    const image = await render(size, prompt, index, signal)
+    const image = request.action ? await transform(request, index) : await render(size, prompt, index, signal)
     const data = PNG.sync.write(image, { deflateLevel: 2 })
     await writeFile(outFile, data, { signal })
     return size

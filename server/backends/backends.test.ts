@@ -36,6 +36,11 @@ it.each(['output', 'nested', 'path', 'encoded'])('discovers fake Codex %s result
   expect(await codexBackend().generateOne(req)).toEqual({ width: 3, height: 2 })
   expect(readFileSync(req.outFile)).toEqual(bytes)
 })
+it('center-crops Codex results to the requested aspect ratio', async () => {
+  vi.stubEnv('FIXTURE_MODE', 'output')
+  const square = { ...req, ratio: 1 }
+  expect(await codexBackend().generateOne(square)).toEqual({ width: 2, height: 2 })
+})
 it('rejects Codex paths outside output directories', async () => {
   vi.stubEnv('FIXTURE_MODE', 'missing')
   await expect(codexBackend().generateOne(req)).rejects.toThrow('No image')
@@ -74,4 +79,28 @@ it('does not forward provider error bodies', async () => {
   await expect(openaiBackend('test').generateOne(req)).rejects.toThrow(
     /^OpenAI request failed \(HTTP 401\)\.$/,
   )
+})
+
+it('creates reproducible mock variations from the actual source pixels', async () => {
+  const { mockBackend } = await import('./mock.ts')
+  req.size = { width: 10, height: 8 }
+  req.action = 'vary-subtle'
+  const source = new PNG({ width: 3, height: 2 })
+  source.data.fill(100)
+  for (let i = 3; i < source.data.length; i += 4) source.data[i] = 255
+  writeFileSync(req.referenceFiles[0]!, PNG.sync.write(source))
+  async function render() {
+    await mockBackend.generateOne(req)
+    return PNG.sync.read(readFileSync(req.outFile))
+  }
+  const first = await render()
+  expect((await render()).data).toEqual(first.data)
+  expect(first.data[0]).toBeGreaterThan(100)
+  req.action = 'vary-strong'
+  expect((await render()).data[0]).toBeGreaterThan(first.data[0]!)
+  source.data[0] = 0
+  writeFileSync(req.referenceFiles[0]!, PNG.sync.write(source))
+  expect((await render()).data[0]).toBeLessThan(100)
+  req.action = 'upscale-subtle'
+  expect((await render()).data[0]).toBe(0)
 })

@@ -1,6 +1,7 @@
-import { useEffect } from 'react'
-import { ArrowDownToLine, Check, Copy, Heart, ImagePlus, RefreshCw, Trash2, X } from 'lucide-react'
-import type { GeneratedImage, Generation } from '../shared/types.ts'
+import { ratioValue } from '../shared/defaults.ts'
+import { useEffect, type CSSProperties } from 'react'
+import { ArrowDownToLine, Check, Copy, Heart, CornerUpLeft, RefreshCw, Trash2, X } from 'lucide-react'
+import type { GeneratedImage, Generation, ImageAction } from '../shared/types.ts'
 
 export interface Selection {
   id: string
@@ -12,10 +13,15 @@ export interface Actions {
   remove: (g: Generation) => void
   rerun: (g: Generation) => void
   usePrompt: (g: Generation) => void
-  useImage: (file: string) => void
+  derive: (g: Generation, index: number, action: ImageAction) => void
+  useImage: (g: Generation, index: number, kind: 'style' | 'image') => void
+  parent: (g: Generation) => void
+  retry: (g: Generation, index: number) => void
+  cancel: (g: Generation) => void
+  busy: boolean
 }
 
-function Details({ g }: { g: Generation }) {
+function Details({ g, actions }: { g: Generation; actions: Actions }) {
   const p = g.params
   const tags = [
     'ar ' + p.aspectRatio,
@@ -24,17 +30,33 @@ function Details({ g }: { g: Generation }) {
     'variety ' + p.variety,
     p.mode === 'raw' && 'raw',
     p.speed,
-    g.preset?.name,
+
     g.backend,
   ]
   return (
     <>
       <p className="description">{p.prompt}</p>
-      <div className="tags">{tags.map((x, i) => x && <span key={i}>{x}</span>)}</div>
+      <div className="tags">
+        {g.action && (
+          <button title="View parent" onClick={() => actions.parent(g)}>
+            <CornerUpLeft />
+            {g.action.startsWith('upscale')
+              ? 'Upscaled · ' + g.action.split('-')[1]
+              : g.action.replace('-', ' ')}
+          </button>
+        )}
+        {g.preset && <span className="preset-tag">{g.preset.name}</span>}
+        {tags.map((x, i) => x && <span key={i}>{x}</span>)}
+      </div>
       {!!(p.referenceImageIds.length + p.styleReferenceIds.length) && (
         <div className="refs">
           {[...p.referenceImageIds, ...p.styleReferenceIds].map((id, i) => (
-            <img src={'/api/references/' + id} key={i} alt="Reference" />
+            <img
+              src={'/api/references/' + id}
+              key={i}
+              alt={i < p.referenceImageIds.length ? 'Subject' : 'Style'}
+              title={i < p.referenceImageIds.length ? 'Subject' : 'Style'}
+            />
           ))}
         </div>
       )}
@@ -42,7 +64,7 @@ function Details({ g }: { g: Generation }) {
   )
 }
 
-function Favorite({ image, toggle }: { image: GeneratedImage; toggle: () => void }) {
+export function Favorite({ image, toggle }: { image: GeneratedImage; toggle: () => void }) {
   return (
     <button aria-pressed={!!image.favorite} aria-label="Favorite" title="Favorite" onClick={toggle}>
       <Heart fill={image.favorite ? 'currentColor' : 'none'} />
@@ -54,7 +76,20 @@ function Tile({ g, image, actions }: { g: Generation; image: GeneratedImage; act
   if (!image.file)
     return (
       <div className={'tile ' + image.status}>
-        {image.status === 'error' ? image.error : <span>Creating…</span>}
+        {image.status === 'error' ? (
+          <div>
+            {image.error}
+            <button
+              disabled={actions.busy || g.status === 'running'}
+              onClick={() => actions.retry(g, image.index)}
+            >
+              <RefreshCw />
+              Retry
+            </button>
+          </div>
+        ) : (
+          <span>Creating…</span>
+        )}
       </div>
     )
   return (
@@ -76,50 +111,43 @@ function day(when: string) {
   return d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })
 }
 
-export function Gallery({
-  items,
-  actions,
-  organized,
-}: {
-  items: Generation[]
-  actions: Actions
-  organized: boolean
-}) {
-  if (organized)
-    return (
-      <section>
-        <h2>Organize</h2>
-        <div className="library">
-          {items.flatMap((g) =>
-            g.images
-              .filter((i) => i.file)
-              .map((i) => <Tile key={i.file} g={g} image={i} actions={actions} />),
-          )}
-        </div>
-      </section>
-    )
+export function Gallery({ items, actions }: { items: Generation[]; actions: Actions }) {
   return (
     <div className="feed">
       {items.map((g, i) => (
         <section key={g.id}>
           {(!i || day(items[i - 1]!.createdAt) !== day(g.createdAt)) && <h2>{day(g.createdAt)}</h2>}
-          <article>
+          <article id={'batch-' + g.id}>
             <div className={'batch count-' + g.images.length}>
               {g.images.map((image) => (
-                <div key={image.index} style={{ aspectRatio: g.params.aspectRatio.replace(':', '/') }}>
+                <div
+                  key={image.index}
+                  style={
+                    {
+                      '--ratio':
+                        image.width && image.height
+                          ? image.width / image.height
+                          : ratioValue(g.params.aspectRatio),
+                      aspectRatio: 'var(--ratio)',
+                    } as CSSProperties
+                  }
+                >
                   <Tile g={g} image={image} actions={actions} />
                 </div>
               ))}
             </div>
             <div className="metadata">
-              <Details g={g} />
+              <Details g={g} actions={actions} />
               {g.status === 'running' && (
                 <small>
-                  {g.images.filter((i) => i.file).length} of {g.images.length} ready
+                  {g.images.filter((i) => i.file).length} of {g.images.length} ready{' '}
+                  <button className="cancel" disabled={actions.busy} onClick={() => actions.cancel(g)}>
+                    Cancel
+                  </button>
                 </small>
               )}
               <div className="row-actions">
-                <button title="Rerun" onClick={() => actions.rerun(g)}>
+                <button disabled={actions.busy} title="Rerun" onClick={() => actions.rerun(g)}>
                   <RefreshCw />
                   Rerun
                 </button>
@@ -168,36 +196,70 @@ export function Lightbox({ g, image, actions }: { g: Generation; image: Generate
       <div className="rail">
         <div className="info">
           <div className="heading">
-            <strong>Imagine</strong>
+            <strong>
+              {g.action?.startsWith('upscale')
+                ? 'Upscaled'
+                : g.action?.startsWith('vary')
+                  ? 'Variation'
+                  : 'Imagine'}
+            </strong>
             <time>
               {new Date(g.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
             </time>
             <Favorite image={image} toggle={() => actions.favorite(g, image)} />
           </div>
-          <Details g={g} />
+          <Details g={g} actions={actions} />
           <small>
             {image.width} × {image.height} px
           </small>
         </div>
         <div className="creation">
           <h3>Creation Actions</h3>
-          <div>
-            <a href={image.file} download={'imagine-' + g.id + '-' + image.index + '.png'}>
-              <ArrowDownToLine />
-              Download
-            </a>
-            <button onClick={() => actions.rerun(g)}>
-              <RefreshCw />
+          <div role="group" aria-label="Vary">
+            <span>Vary</span>
+            <button disabled={actions.busy} onClick={() => actions.derive(g, image.index, 'vary-subtle')}>
+              Subtle
+            </button>
+            <button disabled={actions.busy} onClick={() => actions.derive(g, image.index, 'vary-strong')}>
+              Strong
+            </button>
+          </div>
+          <div role="group" aria-label="Upscale">
+            <span>Upscale</span>
+            <button disabled={actions.busy} onClick={() => actions.derive(g, image.index, 'upscale-subtle')}>
+              Subtle
+            </button>
+            <button
+              disabled={actions.busy}
+              onClick={() => actions.derive(g, image.index, 'upscale-creative')}
+            >
+              Creative
+            </button>
+          </div>
+          <div role="group" aria-label="Use">
+            <span>Use</span>
+            <button disabled={actions.busy} onClick={() => actions.useImage(g, image.index, 'image')}>
+              Image
+            </button>
+            <button disabled={actions.busy} onClick={() => actions.useImage(g, image.index, 'style')}>
+              Style
+            </button>
+            <button onClick={() => actions.usePrompt(g)}>Prompt</button>
+          </div>
+          <div role="group" aria-label="More">
+            <span>More</span>
+            <button disabled={actions.busy} onClick={() => actions.rerun(g)}>
               Rerun
             </button>
-            <button onClick={() => actions.usePrompt(g)}>
-              <Copy />
-              Use Prompt
-            </button>
-            <button onClick={() => actions.useImage(image.file!)}>
-              <ImagePlus />
-              Use Image
-            </button>
+            <a
+              href={image.file}
+              download={'imagine-' + g.id + '-' + image.index + '.png'}
+              title="Download"
+              aria-label="Download"
+            >
+              <ArrowDownToLine />
+            </a>
+            <Favorite image={image} toggle={() => actions.favorite(g, image)} />
           </div>
         </div>
       </div>
