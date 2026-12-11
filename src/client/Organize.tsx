@@ -4,6 +4,7 @@ import { zipSync } from 'fflate'
 import type { Generation } from '../shared/types.ts'
 import { ratios } from '../shared/defaults.ts'
 import { filterImages, type ImageFilters } from '../shared/library.ts'
+import { smartImageFilename, uniqueDownloadNames } from '../shared/imageName.ts'
 import { api, type Run } from './api.ts'
 import { Favorite, type Actions } from './Gallery.tsx'
 
@@ -11,15 +12,13 @@ type Item = ReturnType<typeof filterImages>[number]
 function path(i: Item) {
   return 'generations/' + i.generationId + '/images/' + i.index
 }
-function filename(i: Item) {
-  return 'imagine-' + i.generationId + '-' + i.index + '.png'
-}
 async function download(items: Item[]) {
   const files: Record<string, Uint8Array> = {}
-  for (const i of items) {
+  const names = uniqueDownloadNames(items)
+  for (const [n, i] of items.entries()) {
     const res = await fetch(i.file!)
     if (!res.ok) throw new Error('Could not download a selected image.')
-    files[filename(i)] = new Uint8Array(await res.arrayBuffer())
+    files[names[n]!] = new Uint8Array(await res.arrayBuffer())
   }
   const link = document.createElement('a')
   link.href = URL.createObjectURL(
@@ -208,7 +207,7 @@ export default function Organize({
                 <>
                   <Favorite image={i} toggle={() => actions.favorite(g, i)} />
                   <div className="quick">
-                    <a href={i.file} download={filename(i)} title="Download" aria-label="Download">
+                    <a href={i.file} download={smartImageFilename(i.prompt, i.generationId, i.index)} title="Download" aria-label="Download">
                       <ArrowDownToLine />
                     </a>
                     <button

@@ -9,6 +9,7 @@ import type { Generation } from '../src/shared/types.ts'
 import { mockBackend } from './backends/mock.ts'
 import { openRepository, type Repository } from './db.ts'
 import { GenerationService } from './generations.ts'
+import { smartImageFilename } from '../src/shared/imageName.ts'
 
 let repo: Repository
 beforeEach(() => {
@@ -31,7 +32,13 @@ it('streams progressive updates and persists four real PNGs', async () => {
   await vi.waitFor(() => expect(repo.read().generations[0]?.status).toBe('done'), { timeout: 15000 })
   expect(progress).toEqual([0, 1, 2, 3, 4])
   const dir = join(repo.directory, 'images', job.id)
-  expect(readdirSync(dir).sort()).toEqual(['0.png', '1.png', '2.png', '3.png'])
+  const saved = repo.read().generations[0]!
+  expect(readdirSync(dir).sort()).toEqual(
+    [0, 1, 2, 3].map((i) => smartImageFilename(params.prompt, job.id, i)).sort(),
+  )
+  expect(saved.images.map((i) => i.file).sort()).toEqual(
+    [0, 1, 2, 3].map((i) => '/images/' + job.id + '/' + smartImageFilename(params.prompt, job.id, i)).sort(),
+  )
   for (const file of readdirSync(dir)) {
     const png = readFileSync(join(dir, file))
     expect(png.toString('ascii', 1, 4)).toBe('PNG')
@@ -48,7 +55,7 @@ it('keeps successful siblings and limits concurrent work', async () => {
     async generateOne(request) {
       peak = Math.max(peak, ++active)
       try {
-        if (request.outFile.endsWith('1.png')) throw new Error('private diagnostic')
+        if (request.index === 1) throw new Error('private diagnostic')
         return await mockBackend.generateOne({ ...request, size: { width: 64, height: 64 } })
       } finally {
         active--
@@ -218,7 +225,7 @@ it('removes one file without renumbering the remaining images', async () => {
   const { service } = recorder()
   const g = await completed(service.start({ ...params, batchSize: 2 }).id)
   await service.removeImage(g.id, 0)
-  expect(readdirSync(join(repo.directory, 'images', g.id))).toEqual(['1.png'])
+  expect(readdirSync(join(repo.directory, 'images', g.id))).toEqual([smartImageFilename(params.prompt, g.id, 1)])
   expect(repo.read().generations[0]?.images.map((i) => i.index)).toEqual([1])
   await service.removeImage(g.id, 1)
   expect(repo.read().generations).toEqual([])
