@@ -518,3 +518,8 @@ button:disabled:not(.primary) { opacity:.55; }
   .strip button { flex:none; }
   .titlebar h1 { font-size:21px; }
 }
+
+.creation [aria-label="Batch size"] button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--selected);
+}

@@ -165,9 +165,14 @@ export default function App() {
       setSettings(await api('settings', 'PUT', patch))
     })
   }
-  function generate(parent?: string) {
+  function generate(parent?: string, batchSize?: GenerationParams['batchSize']) {
     return run(async () => {
-      if (parent) await api('generations/' + parent + '/rerun', 'POST')
+      if (parent)
+        await api(
+          'generations/' + parent + '/rerun',
+          'POST',
+          batchSize === undefined ? undefined : { batchSize },
+        )
       else {
         await api('generations', 'POST', params)
         change({ prompt: '' })
@@ -224,8 +229,8 @@ export default function App() {
     busy,
     retry: (g, index) => request(g.id + '/images/' + index + '/retry'),
     cancel: (g) => request(g.id + '/cancel'),
-    derive: (g, index, action) =>
-      request(g.id + '/images/' + index + '/actions', { action, batchSize: params.batchSize }, true),
+    derive: (g, index, action, batchSize = params.batchSize) =>
+      request(g.id + '/images/' + index + '/actions', { action, batchSize }, true),
     parent: (g) => {
       const source = items.find((x) => x.id === g.parentId)
       if (!source) return setError('The parent batch was deleted.')
@@ -250,7 +255,7 @@ export default function App() {
           await refresh()
         })
     },
-    rerun: (g) => generate(g.id),
+    rerun: (g, batchSize) => generate(g.id, batchSize),
     usePrompt: (g) => {
       navigate('Create')
       const currentPreset = presets.find((p) => p.id === g.params.stylePresetId)
@@ -440,7 +445,7 @@ export default function App() {
             />
           </label>
         </header>
-        {viewing && <Lightbox g={current} image={image} actions={actions} />}
+        {viewing && <Lightbox g={current} image={image} actions={actions} batchSize={params.batchSize} />}
         {page === 'Organize' && (
           <Organize
             items={items}
