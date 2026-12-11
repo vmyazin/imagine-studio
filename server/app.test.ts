@@ -158,3 +158,61 @@ it('returns immediately, streams progress, serves output, marks favorites and ca
     await reader.cancel()
   }
 }, 10000)
+
+it('saves descriptions, duplicates a preset without moving the default and clears it on deletion', async () => {
+  const fields = {
+    name: 'Copper',
+    description: 'Warm tones',
+    promptModifiers: 'glowing',
+    negative: 'text',
+    mode: 'raw',
+    aspectRatio: '4:3',
+    stylize: 300,
+    weird: 20,
+    variety: 50,
+  }
+  const preset = (await (await send('/presets', { ...fields, isDefault: true })).json()) as StylePreset
+  const copy = (await (
+    await send('/presets', { ...fields, name: 'Copper copy', isDefault: false })
+  ).json()) as StylePreset
+  expect(copy.id).not.toBe(preset.id)
+  expect(await get('/presets/' + preset.id)).toMatchObject({ ...fields, isDefault: true })
+  expect(await (await send('/presets/' + copy.id, { description: 'Updated' }, 'PUT')).json()).toMatchObject({
+    description: 'Updated',
+    negative: 'text',
+  })
+  expect((await send('/presets', { name: ' ' })).status).toBe(400)
+  await fetch(url + '/presets/' + preset.id, { method: 'DELETE' })
+  expect(await get('/presets')).toMatchObject([{ name: 'Copper copy', isDefault: false }])
+})
+
+it('cancels pending slots, retries one and filters, references and deletes its completed image', async () => {
+  vi.stubEnv('MOCK_IMAGE_GEN', '1')
+  const g = (await (
+    await send('/generations', { prompt: 'Abstract ink', batchSize: 2 })
+  ).json()) as Generation
+  const batch = '/generations/' + g.id
+  const path = batch + '/images/0'
+  expect(await (await send(batch + '/cancel', {})).json()).toMatchObject({
+    status: 'error',
+    error: 'Cancelled.',
+  })
+  expect((await send(path + '/retry', {})).status).toBe(202)
+  await vi.waitFor(async () => expect(await get(batch)).toMatchObject({ status: 'partial' }), {
+    timeout: 5000,
+  })
+  expect((await send(path + '/retry', {})).status).toBe(400)
+  const img = (await get('/images?q=ink&backend=mock&sort=newest')) as { file: string }[]
+  expect(img).toHaveLength(1)
+  expect(await get('/images?favorite=true')).toEqual([])
+  for (const kind of ['image', 'style']) {
+    const ref = (await (await send(path + '/reference', { kind })).json()) as ReferenceImage
+    expect(ref.kind).toBe(kind)
+    expect((await fetch(url + '/references/' + ref.id)).ok).toBe(true)
+  }
+  expect(await get('/references')).toHaveLength(2)
+  expect((await fetch(url + path, { method: 'DELETE' })).status).toBe(204)
+  expect((await fetch(new URL(img[0]!.file, url))).status).toBe(404)
+  expect(await get(batch)).toMatchObject({ status: 'error', images: [{ index: 1 }] })
+  expect(await get('/images')).toEqual([])
+}, 10000)

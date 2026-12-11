@@ -1,4 +1,4 @@
-import type { BackendName } from '../../src/shared/types.ts'
+import type { BackendName, ImageAction } from '../../src/shared/types.ts'
 
 export interface ImageSize {
   width: number
@@ -6,6 +6,7 @@ export interface ImageSize {
 }
 
 export interface ImageRequest {
+  action?: ImageAction
   prompt: string
   size: ImageSize
   quality: 'low' | 'medium' | 'high'

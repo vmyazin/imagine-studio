@@ -10,9 +10,12 @@ export interface GenerationParams {
   speed: 'fast' | 'quality'
   batchSize: 1 | 2 | 4
   stylePresetId?: string
+  excludedStyleReferenceIds?: string[]
   referenceImageIds: string[]
   styleReferenceIds: string[]
 }
+
+export type ImageAction = 'vary-subtle' | 'vary-strong' | 'upscale-subtle' | 'upscale-creative'
 
 export interface Generation {
   id: string
@@ -24,7 +27,10 @@ export interface Generation {
   error?: string
   parentId?: string
   preset?: StylePreset
-  action?: 'rerun' | 'vary-subtle' | 'vary-strong' | 'upscale-subtle' | 'upscale-creative'
+  action?: 'rerun' | ImageAction
+  parentIndex?: number
+  // Preserve the operation across reruns even after the original batch is removed.
+  transform?: { action: ImageAction; width: number; height: number }
 }
 
 export interface GeneratedImage {
@@ -40,6 +46,7 @@ export interface GeneratedImage {
 export interface StylePreset {
   id: string
   name: string
+  description?: string
   promptModifiers: string
   negative: string
   stylize: number
@@ -56,6 +63,7 @@ export interface ReferenceImage {
   id: string
   file: string
   kind: 'image' | 'style'
+  source?: string
   createdAt: string
 }
 

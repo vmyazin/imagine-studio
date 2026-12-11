@@ -75,3 +75,27 @@ it('does not forward provider error bodies', async () => {
     /^OpenAI request failed \(HTTP 401\)\.$/,
   )
 })
+
+it('creates reproducible mock variations from the actual source pixels', async () => {
+  const { mockBackend } = await import('./mock.ts')
+  req.size = { width: 10, height: 8 }
+  req.action = 'vary-subtle'
+  const source = new PNG({ width: 3, height: 2 })
+  source.data.fill(100)
+  for (let i = 3; i < source.data.length; i += 4) source.data[i] = 255
+  writeFileSync(req.referenceFiles[0]!, PNG.sync.write(source))
+  async function render() {
+    await mockBackend.generateOne(req)
+    return PNG.sync.read(readFileSync(req.outFile))
+  }
+  const first = await render()
+  expect((await render()).data).toEqual(first.data)
+  expect(first.data[0]).toBeGreaterThan(100)
+  req.action = 'vary-strong'
+  expect((await render()).data[0]).toBeGreaterThan(first.data[0]!)
+  source.data[0] = 0
+  writeFileSync(req.referenceFiles[0]!, PNG.sync.write(source))
+  expect((await render()).data[0]).toBeLessThan(100)
+  req.action = 'upscale-subtle'
+  expect((await render()).data[0]).toBe(0)
+})

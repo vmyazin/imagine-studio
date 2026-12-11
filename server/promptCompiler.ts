@@ -1,5 +1,5 @@
-import { ratioValue } from '../src/shared/defaults.ts'
-import type { GenerationParams, StylePreset } from '../src/shared/types.ts'
+import { ratioValue, mergeStyles } from '../src/shared/defaults.ts'
+import type { GenerationParams, StylePreset, ImageAction } from '../src/shared/types.ts'
 
 const sizes = [
   { width: 1024, height: 1024 },
@@ -20,11 +20,33 @@ const variations = [
   'explore negative space and a different angle',
 ]
 
-export function compilePrompt(p: GenerationParams, preset?: StylePreset, index = 0) {
+// gpt-image-2 accepts multiples of 16 up to 3840 per side and 8,294,400 pixels.
+// Use the largest exact ratio within both bounds.
+export function upscaleSize(ratio: string) {
+  const [w, h] = ratio.split(':').map(Number) as [number, number]
+  const step = 16 * Math.floor(Math.min(3840 / Math.max(w, h), Math.sqrt(8294400 / (w * h))) / 16)
+  return { width: w * step, height: h * step }
+}
+
+const directions: Record<ImageAction, string> = {
+  'vary-subtle':
+    'Keep the composition of the first image. Make subtle variations in color, texture and light.',
+  'vary-strong':
+    'Reimagine the first image with strong variation in framing, light and palette. Preserve the main subject.',
+  'upscale-subtle': 'Upscale the first image faithfully. Preserve the exact composition, details and colors.',
+  'upscale-creative':
+    'Upscale the first image, creatively enhancing fine detail, intricate textures and edge definition. Preserve the composition.',
+}
+
+export function compilePrompt(p: GenerationParams, preset?: StylePreset, index = 0, action?: ImageAction) {
+  const styles = mergeStyles(p, preset?.styleReferenceIds)
+  const hint =
+    action === 'vary-subtle' ? ['warm light', 'cool shadows', 'fine texture', 'soft contrast'] : variations
   const ratio = ratioValue(p.aspectRatio)
   return [
     p.prompt.trim(),
     preset?.promptModifiers.trim(),
+    action && directions[action],
     `Compose for a ${ratio === 1 ? 'square' : ratio > 1 ? 'landscape' : 'portrait'} ${p.aspectRatio} aspect ratio.`,
     p.mode === 'raw' &&
       'Keep the treatment raw and faithful to the description, with minimal automatic embellishment.',
@@ -42,11 +64,11 @@ export function compilePrompt(p: GenerationParams, preset?: StylePreset, index =
           ? 'Experiment with unconventional forms.'
           : 'Embrace surreal, dreamlike juxtapositions.'),
     p.variety > 0 &&
-      `For this interpretation (${p.variety < 40 ? 'gentle' : p.variety < 75 ? 'distinct' : 'radical'} variation), ${variations[index % variations.length]}.`,
+      !action?.startsWith('upscale') &&
+      `For this interpretation (${p.variety < 40 ? 'gentle' : p.variety < 75 ? 'distinct' : 'radical'} variation), ${hint[index % hint.length]}.`,
     p.referenceImageIds.length > 0 &&
       `Use the first ${p.referenceImageIds.length} attached image(s) as subject and composition references.`,
-    p.styleReferenceIds.length > 0 &&
-      `Use the last ${p.styleReferenceIds.length} attached image(s) for style only.`,
+    styles.length > 0 && `Use the last ${styles.length} attached image(s) for style only.`,
     preset?.negative.trim() && 'Avoid: ' + preset.negative.trim(),
   ]
     .filter(Boolean)

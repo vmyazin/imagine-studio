@@ -4,9 +4,17 @@ import { ratios, ratioValue } from '../shared/defaults.ts'
 import type { GenerationParams, StylePreset } from '../shared/types.ts'
 
 export function applyPreset(preset?: StylePreset): Partial<GenerationParams> {
-  if (!preset) return { stylePresetId: undefined, styleReferenceIds: [] }
-  const { stylize, weird, variety, aspectRatio, mode, styleReferenceIds } = preset
-  return { stylize, weird, variety, aspectRatio, mode, styleReferenceIds, stylePresetId: preset.id }
+  if (!preset) return { stylePresetId: undefined, excludedStyleReferenceIds: [] }
+  const { stylize, weird, variety, aspectRatio, mode } = preset
+  return {
+    stylize,
+    weird,
+    variety,
+    aspectRatio,
+    mode,
+    excludedStyleReferenceIds: [],
+    stylePresetId: preset.id,
+  }
 }
 
 function Segments<T extends string | number>({
@@ -31,7 +39,7 @@ function Segments<T extends string | number>({
   )
 }
 
-function Slider({
+export function Slider({
   name,
   value,
   max,
@@ -159,18 +167,18 @@ export default function Controls({ params: p, change, presets, save }: Props) {
       </div>
       <div className="card">
         <h3>Style Preset</h3>
-        <select
-          aria-label="Style preset"
-          value={p.stylePresetId || ''}
-          onChange={(e) => change(applyPreset(presets.find((s) => s.id === e.target.value)))}
-        >
-          <option value="">No preset</option>
-          {presets.map((s) => (
-            <option value={s.id} key={s.id}>
-              {s.name}
-            </option>
+        <div className="choices">
+          {[undefined, ...presets].map((s) => (
+            <button
+              key={s?.id ?? 'none'}
+              aria-pressed={s?.id === p.stylePresetId}
+              onClick={() => change(applyPreset(s))}
+            >
+              {s?.styleReferenceIds[0] && <img src={'/api/references/' + s.styleReferenceIds[0]} alt="" />}
+              {s?.name ?? 'No preset'}
+            </button>
           ))}
-        </select>
+        </div>
         {naming ? (
           <form
             className="inline"

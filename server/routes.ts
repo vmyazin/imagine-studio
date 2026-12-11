@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Router, type Response } from 'express'
+import { z } from 'zod'
+import { filterImages } from '../src/shared/library.ts'
 import multer from 'multer'
 import type { Generation, ReferenceImage, StylePreset } from '../src/shared/types.ts'
 import type { Repository } from './db.ts'
@@ -37,6 +39,21 @@ export function studioRoutes(repo: Repository) {
       service.events.off('update', update).off('deleted', deleted)
     })
   })
+  api.get('/images', (req, res) => {
+    const filters = z
+      .strictObject({
+        q: z.string().optional(),
+        favorite: z.enum(['true', 'false']).optional(),
+        stylePresetId: z.uuid().optional(),
+        aspectRatio: z.string().optional(),
+        backend: z.enum(['mock', 'openai', 'codex']).optional(),
+        action: z.enum(['imagine', 'vary', 'upscale', 'rerun']).optional(),
+        sort: z.enum(['oldest', 'newest']).optional(),
+      })
+      .safeParse(req.query)
+    if (!filters.success) return invalid(res)
+    res.json(filterImages(repo.read().generations, filters.data))
+  })
   api.get('/generations', (_req, res) => res.json(repo.read().generations))
   api.post('/generations', (req, res) => {
     const result = paramsSchema.safeParse(req.body)
@@ -56,13 +73,45 @@ export function studioRoutes(repo: Repository) {
     if (!(await service.remove(req.params.id))) return missing(res)
     res.sendStatus(204)
   })
+  api.post('/generations/:id/cancel', async (req, res) => {
+    if (!find(req.params.id)) return missing(res)
+    res.json(await service.cancel(req.params.id))
+  })
+  api.post('/generations/:id/images/:index/actions', (req, res) => {
+    const parent = find(req.params.id)
+    if (!parent) return missing(res)
+    const data = z
+      .strictObject({
+        action: z.enum(['vary-subtle', 'vary-strong', 'upscale-subtle', 'upscale-creative']),
+        batchSize: paramsSchema.shape.batchSize,
+      })
+      .safeParse(req.body)
+    if (!data.success) return invalid(res)
+    res
+      .status(202)
+      .json(service.derive(parent, Number(req.params.index), data.data.action, data.data.batchSize))
+  })
+  api.post('/generations/:id/images/:index/reference', (req, res) => {
+    const parent = find(req.params.id)
+    if (!parent) return missing(res)
+    const kind = req.body?.kind
+    if (kind !== 'image' && kind !== 'style') return invalid(res)
+    res.json(service.reference(parent, Number(req.params.index), kind))
+  })
+  api.post('/generations/:id/images/:index/retry', (req, res) => {
+    res.status(202).json(service.retry(req.params.id, Number(req.params.index)))
+  })
+  api.delete('/generations/:id/images/:index', async (req, res) => {
+    if (!(await service.removeImage(req.params.id, Number(req.params.index)))) return missing(res)
+    res.sendStatus(204)
+  })
   api.put('/generations/:id/images/:index', (req, res) => {
     const index = Number(req.params.index)
     if (typeof req.body?.favorite !== 'boolean') return invalid(res)
-    if (find(req.params.id)?.images[index]?.status !== 'done') return missing(res)
+    if (find(req.params.id)?.images.find((i) => i.index === index)?.status !== 'done') return missing(res)
     res.json(
       service.change(req.params.id, (g) => {
-        g.images[index]!.favorite = req.body.favorite
+        g.images.find((i) => i.index === index)!.favorite = req.body.favorite
       }),
     )
   })
@@ -83,6 +132,7 @@ export function studioRoutes(repo: Repository) {
     })
     res.status(201).json(ref)
   })
+  api.get('/references', (_req, res) => res.json(repo.read().references.reverse()))
   api.get('/references/:id', (req, res) => {
     const ref = repo.read().references.find((r) => r.id === req.params.id)
     if (!ref) return missing(res)

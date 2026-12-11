@@ -1,35 +1,6 @@
 import { useState } from 'react'
-import { Check, Star, Trash2 } from 'lucide-react'
-import type { Settings, StudioStatus, StylePreset } from '../shared/types.ts'
-
-export function PresetList({
-  presets,
-  updatePreset,
-  choose,
-}: {
-  presets: StylePreset[]
-  updatePreset: (preset: StylePreset, remove: boolean) => void
-  choose: (preset: StylePreset) => void
-}) {
-  return (
-    <section className="settings">
-      <h1>Style presets</h1>
-      {!presets.length && <p>Open generation settings to save your first preset.</p>}
-      {presets.map((s) => (
-        <div className="preset" key={s.id}>
-          <button onClick={() => choose(s)}>{s.name}</button>
-          <button onClick={() => updatePreset(s, false)}>
-            <Star fill={s.isDefault ? 'currentColor' : 'none'} />
-            {s.isDefault ? 'Default' : 'Set default'}
-          </button>
-          <button aria-label="Delete preset" onClick={() => updatePreset(s, true)}>
-            <Trash2 />
-          </button>
-        </div>
-      ))}
-    </section>
-  )
-}
+import { Check } from 'lucide-react'
+import type { Settings, StudioStatus } from '../shared/types.ts'
 
 export function Preferences({
   settings,

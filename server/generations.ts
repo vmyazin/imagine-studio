@@ -1,16 +1,22 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { mkdirSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import type { Generation, GenerationParams, GeneratedImage } from '../src/shared/types.ts'
-import { ratioValue } from '../src/shared/defaults.ts'
+import type {
+  Generation,
+  GenerationParams,
+  GeneratedImage,
+  ImageAction,
+  ReferenceImage,
+} from '../src/shared/types.ts'
+import { mergeStyles, ratioValue } from '../src/shared/defaults.ts'
 import { BackendError, type ImageBackend } from './backends/index.ts'
 import { codexBackend } from './backends/codex.ts'
 import { mockBackend } from './backends/mock.ts'
 import { openaiBackend } from './backends/openai.ts'
 import type { Repository, StoredSettings } from './db.ts'
-import { compilePrompt, mapSize } from './promptCompiler.ts'
+import { compilePrompt, mapSize, upscaleSize } from './promptCompiler.ts'
 
 function selectBackend(settings: StoredSettings) {
   if (process.env.MOCK_IMAGE_GEN === '1' || settings.backend === 'mock') return mockBackend
@@ -56,21 +62,74 @@ export class GenerationService {
     }
   }
 
-  start(input: GenerationParams, parent?: Generation) {
-    const { settings, presets, references } = this.repo.read()
-    const preset = parent?.preset ?? presets.find((p) => p.id === input.stylePresetId)
-    if (input.stylePresetId && !preset) throw new InvalidInput('Unknown preset.')
-    const params = {
-      ...input,
-      styleReferenceIds: [...new Set([...input.styleReferenceIds, ...(preset?.styleReferenceIds ?? [])])],
+  // Keep a durable copy for editing, retries and reuse after the parent is deleted.
+  reference(parent: Generation, index: number, kind: ReferenceImage['kind']) {
+    const image = parent.images.find((i) => i.index === index)
+    if (!image?.file) throw new InvalidInput('Choose a completed image.')
+    const directory = resolve(this.repo.directory, 'references')
+    const previous = this.repo.read().references.find((r) => r.source === image.file && r.kind === kind)
+    if (previous && existsSync(resolve(directory, previous.file))) return previous
+    const id = randomUUID()
+    const ref = { id, kind, file: id + '.png', createdAt: new Date().toISOString(), source: image.file }
+    mkdirSync(directory, { recursive: true })
+    copyFileSync(
+      resolve(this.repo.directory, 'images', parent.id, index + '.png'),
+      resolve(directory, ref.file),
+    )
+    this.repo.update((db) => {
+      db.references.push(ref)
+    })
+    return ref
+  }
+
+  derive(
+    parent: Generation,
+    index: number,
+    action: ImageAction,
+    batchSize: GenerationParams['batchSize'] = 4,
+  ) {
+    const image = parent.images.find((i) => i.index === index)
+    if (!image?.width || !image.height) throw new InvalidInput('Choose a completed image.')
+    const upscale = action.startsWith('upscale')
+    if (
+      upscale &&
+      this.backend(this.repo.read().settings).name === 'mock' &&
+      image.width * image.height > 4194304
+    )
+      throw new InvalidInput('Mock upscales are limited to 16 megapixels.')
+    const ref = this.reference(parent, index, 'image')
+    const params: GenerationParams = {
+      ...parent.params,
+      referenceImageIds: [ref.id],
+      variety: upscale ? 0 : action === 'vary-subtle' ? 15 : 85,
+      batchSize: upscale ? 1 : batchSize,
+      speed: upscale ? 'quality' : parent.params.speed,
     }
+    return this.start(params, parent, { action, width: image.width, height: image.height }, index)
+  }
+
+  private files(params: GenerationParams) {
+    const { references } = this.repo.read()
     const ids = [...params.referenceImageIds, ...params.styleReferenceIds]
     if (ids.length > 16) throw new InvalidInput('Use at most 16 references.')
-    const files = ids.map((id) => {
+    return ids.map((id) => {
       const ref = references.find((r) => r.id === id)
       if (!ref) throw new InvalidInput('Unknown reference.')
       return resolve(this.repo.directory, 'references', ref.file)
     })
+  }
+
+  start(
+    input: GenerationParams,
+    parent?: Generation,
+    transform?: Generation['transform'],
+    parentIndex?: number,
+  ) {
+    const { settings, presets } = this.repo.read()
+    const preset = parent?.preset ?? presets.find((p) => p.id === input.stylePresetId)
+    if (input.stylePresetId && !preset) throw new InvalidInput('Unknown preset.')
+    const params = { ...input, styleReferenceIds: mergeStyles(input, preset?.styleReferenceIds) }
+    const files = this.files(params)
     const engine = this.backend(settings)
     const g: Generation = {
       id: randomUUID(),
@@ -80,22 +139,78 @@ export class GenerationService {
       preset,
       status: 'running',
       images: Array.from({ length: params.batchSize }, (_, index) => ({ index, status: 'pending' })),
-      ...(parent && { parentId: parent.id, action: 'rerun' }),
+      ...(parent && {
+        parentId: parent.id,
+        parentIndex,
+        action: transform?.action ?? 'rerun',
+        transform: transform ?? parent.transform,
+      }),
     }
-    const dir = resolve(this.repo.directory, 'images', g.id)
-    mkdirSync(dir, { recursive: true })
+    mkdirSync(resolve(this.repo.directory, 'images', g.id), { recursive: true })
     this.repo.update((db) => {
       db.generations.unshift(g)
     })
     this.publish(g)
+    this.enqueue(g, engine, files)
+    return g
+  }
 
+  retry(id: string, index: number) {
+    const { generations, settings } = this.repo.read()
+    const g = generations.find((g) => g.id === id)
+    if (!g || g.images.find((i) => i.index === index)?.status !== 'error')
+      throw new InvalidInput('Choose a failed image.')
+    if (this.jobs.has(id)) throw new InvalidInput('Wait for the batch to finish.')
+    const engine = this.backend(settings)
+    if (engine.name !== g.backend) throw new InvalidInput('Switch to ' + g.backend + ' to retry this image.')
+    const files = this.files(g.params)
+    const current = this.change(id, (draft) => {
+      draft.status = 'running'
+      delete draft.error
+      draft.images = draft.images.map((i) => (i.index === index ? { index, status: 'pending' } : i))
+    })!
+    this.enqueue(current, engine, files)
+    return current
+  }
+
+  async cancel(id: string) {
+    const job = this.jobs.get(id)
+    if (!job) throw new InvalidInput('This batch has finished.')
+    job.controller.abort()
+    await job.finished
+    return this.change(id, (g) => {
+      for (const i of g.images) {
+        if (i.status === 'pending') {
+          rmSync(resolve(this.repo.directory, 'images', id, i.index + '.png'), { force: true })
+          Object.assign(i, { status: 'error', error: 'Cancelled.' })
+        }
+      }
+      finalize(g)
+    })
+  }
+
+  async removeImage(id: string, index: number) {
+    const g = this.repo.read().generations.find((g) => g.id === id)
+    if (!g?.images.some((i) => i.index === index && i.status === 'done')) return false
+    if (g.images.length === 1) return this.remove(id)
+    rmSync(resolve(this.repo.directory, 'images', id, index + '.png'), { force: true })
+    this.change(id, (draft) => {
+      draft.images = draft.images.filter((i) => i.index !== index)
+      finalize(draft)
+    })
+    return true
+  }
+
+  private enqueue(g: Generation, engine: ImageBackend, files: string[]) {
+    const dir = resolve(this.repo.directory, 'images', g.id)
+    const { params } = g
     const controller = new AbortController()
     const concurrency = Math.min(
       params.batchSize,
       positiveInt(process.env.IMAGE_CONCURRENCY, params.batchSize),
     )
     const timeout = positiveInt(process.env.IMAGE_TIMEOUT_MS, 300000)
-    const queue = [...g.images]
+    const queue = g.images.filter((i) => i.status === 'pending')
     const worker = async () => {
       while (!controller.signal.aborted) {
         const image = queue.shift()
@@ -104,7 +219,7 @@ export class GenerationService {
         const update = await this.generate(g, image.index, dir, engine, files, signal)
         if (controller.signal.aborted) return
         this.change(g.id, (current) => {
-          current.images[image.index] = update
+          current.images = current.images.map((i) => (i.index === image.index ? update : i))
           finalize(current)
         })
       }
@@ -119,7 +234,6 @@ export class GenerationService {
         this.jobs.delete(g.id)
       })
     this.jobs.set(g.id, { controller, finished })
-    return g
   }
 
   private async generate(
@@ -137,9 +251,21 @@ export class GenerationService {
       if (ratio > 1) size.height = Math.round(size.width / ratio)
       if (ratio < 1) size.width = Math.round(size.height * ratio)
     }
+    const transform = g.transform
+    if (transform?.action.startsWith('upscale')) {
+      Object.assign(
+        size,
+        engine.name === 'mock'
+          ? { width: transform.width * 2, height: transform.height * 2 }
+          : upscaleSize(p.aspectRatio),
+      )
+    }
     try {
+      if (engine.name === 'mock' && size.width * size.height > 16777216)
+        throw new BackendError('Mock upscales are limited to 16 megapixels.')
       const dimensions = await engine.generateOne({
-        prompt: compilePrompt(p, g.preset, index),
+        prompt: compilePrompt(p, g.preset, index, transform?.action),
+        action: transform?.action,
         size,
         quality: p.speed === 'fast' ? 'low' : 'high',
         referenceFiles,

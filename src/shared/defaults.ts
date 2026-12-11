@@ -18,3 +18,9 @@ export function ratioValue(ratio: string) {
   const [w, h] = ratio.split(':').map(Number)
   return w! / h!
 }
+
+// Explicit subjects and per-prompt removals take priority over preset pins.
+export function mergeStyles(p: GenerationParams, pins: string[] = []) {
+  const excluded = new Set([...p.referenceImageIds, ...(p.excludedStyleReferenceIds ?? [])])
+  return Array.from(new Set([...p.styleReferenceIds, ...pins])).filter((id) => !excluded.has(id))
+}
