@@ -23,6 +23,7 @@ export interface Generation {
   images: GeneratedImage[]
   error?: string
   parentId?: string
+  preset?: StylePreset
   action?: 'rerun' | 'vary-subtle' | 'vary-strong' | 'upscale-subtle' | 'upscale-creative'
 }
 
@@ -68,5 +69,6 @@ export interface Settings {
 export interface StudioStatus {
   backend: BackendName
   mock: boolean
+  forcedMock?: boolean
   codex: { loggedIn: boolean; method: string | null }
 }

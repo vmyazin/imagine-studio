@@ -19,19 +19,5 @@ export interface ImageBackend {
   generateOne(req: ImageRequest): Promise<ImageSize>
 }
 
-function stub(name: BackendName): ImageBackend {
-  return {
-    name,
-    async generateOne() {
-      throw new Error('not implemented')
-    },
-  }
-}
-
-// CLI help confirms JSONL. The skill documents $CODEX_HOME/generated_images.
-// No live run has verified event fields or copying to a requested output.png.
-export const backends: Record<BackendName, ImageBackend> = {
-  codex: stub('codex'),
-  openai: stub('openai'),
-  mock: stub('mock'),
-}
+// Only messages authored by the studio can be sent to the browser.
+export class BackendError extends Error {}

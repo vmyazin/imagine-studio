@@ -61,7 +61,7 @@ export function openRepository(directory = 'data') {
     return draft
   }
 
-  return { read, update }
+  return { directory, read, update }
 }
 
 export type Repository = ReturnType<typeof openRepository>
