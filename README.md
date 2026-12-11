@@ -79,6 +79,8 @@ Use `.env.example` as a template. Process variables have priority over `.env.loc
 | `OPENAI_API_KEY` | Optional server-side key with priority over the saved key |
 | `IMAGE_CONCURRENCY` | Maximum simultaneous images per batch, defaulting to the batch size |
 | `IMAGE_TIMEOUT_MS` | Timeout per image, default 300000 ms |
+| `DATA_DIR` | Where generations, images and settings are stored, default `./data` |
+| `PORT` | Server port, default 8787 |
 
 The repository writes `data/db.json` through a temporary file and atomic rename. Run one server process per data directory. Settings, references, presets and generation metadata persist there. A key saved in Settings is **plaintext on disk**. The API returns only a masked hint. Keep `data/` and local environment files private and excluded from version control.
 

@@ -267,6 +267,7 @@ export class GenerationService {
         prompt: compilePrompt(p, g.preset, index, transform?.action),
         action: transform?.action,
         size,
+        ratio: ratioValue(p.aspectRatio),
         quality: p.speed === 'fast' ? 'low' : 'high',
         referenceFiles,
         signal,

@@ -36,6 +36,11 @@ it.each(['output', 'nested', 'path', 'encoded'])('discovers fake Codex %s result
   expect(await codexBackend().generateOne(req)).toEqual({ width: 3, height: 2 })
   expect(readFileSync(req.outFile)).toEqual(bytes)
 })
+it('center-crops Codex results to the requested aspect ratio', async () => {
+  vi.stubEnv('FIXTURE_MODE', 'output')
+  const square = { ...req, ratio: 1 }
+  expect(await codexBackend().generateOne(square)).toEqual({ width: 2, height: 2 })
+})
 it('rejects Codex paths outside output directories', async () => {
   vi.stubEnv('FIXTURE_MODE', 'missing')
   await expect(codexBackend().generateOne(req)).rejects.toThrow('No image')
