@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
+  <g fill="#fa5228">
+    <path id="ray" d="M18 0a2.7 2.7 0 0 1 2.65 3.15l-1.4 8.2a1.28 1.28 0 0 1-2.5 0l-1.4-8.2A2.7 2.7 0 0 1 18 0Z"/>
+    <g id="quarter">
+      <use href="#ray" transform="rotate(30 18 18)"/>
+      <use href="#ray" transform="rotate(60 18 18)"/>
+      <use href="#ray" transform="rotate(90 18 18)"/>
+    </g>
+    <use href="#quarter" transform="rotate(90 18 18)"/>
+    <use href="#quarter" transform="rotate(180 18 18)"/>
+    <use href="#ray" transform="rotate(300 18 18)"/>
+    <use href="#ray" transform="rotate(330 18 18)"/>
+  </g>
+</svg>

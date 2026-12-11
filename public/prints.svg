@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 220" fill="none">
+  <defs>
+    <filter id="paper" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".65" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+    <filter id="shadow" x="-40%" y="-40%" width="180%" height="190%">
+      <feDropShadow dy="5" stdDeviation="5" flood-color="#442a16" flood-opacity=".17"/>
+      <feDropShadow dy="1" stdDeviation="1" flood-color="#442a16" flood-opacity=".09"/>
+    </filter>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#ffefca"/><stop offset="1" stop-color="#ffb16e"/>
+    </linearGradient>
+    <linearGradient id="night" x2="0" y2="1">
+      <stop stop-color="#344876"/><stop offset="1" stop-color="#b4b0d9"/>
+    </linearGradient>
+    <rect id="frame" x="-6" y="-6" width="136" height="156" rx="9" fill="#fffef9" filter="url(#shadow)"/>
+    <clipPath id="crop"><rect width="124" height="144" rx="4"/></clipPath>
+    <rect id="texture" width="124" height="144" filter="url(#paper)" opacity=".32" style="mix-blend-mode:overlay"/>
+    <path id="pine" d="M0 0l-3 13 2-1-5 11 3-1-5 12 6-2v5h4v-5l6 2-5-12 3 1-5-11 2 1z"/>
+    <path id="star" d="M0-8Q1-1 7 0 1 1 0 8-1 1-7 0-1-1 0-8Z"/>
+  </defs>
+
+  <g transform="translate(42 41) rotate(-14 62 72)">
+    <use href="#frame"/>
+    <g clip-path="url(#crop)">
+      <rect width="124" height="144" fill="#ffc197"/>
+      <circle cx="33" cy="43" r="18" fill="#ffedbc"/>
+      <path fill="#f98d58" d="M0 46Q40 78 91 52L124 94V144H0Z"/>
+      <path fill="#ed6039" d="M0 79Q27 73 56 50T124 48V144H0Z"/>
+      <path fill="#b94127" d="M0 79Q60 91 86 125L124 144H0Z"/>
+      <path fill="#fc8b48" d="M0 131Q34 125 96 77L124 144H0Z"/>
+      <path fill="#852f2b" d="M0 115Q34 118 65 144H0Z"/>
+      <use href="#texture"/>
+    </g>
+  </g>
+
+  <g transform="translate(174 41) rotate(14 62 72)">
+    <use href="#frame"/>
+    <g clip-path="url(#crop)">
+      <rect width="124" height="144" fill="url(#night)"/>
+      <path d="M104 41A14 14 0 0 1 89 20a14 14 0 1 0 15 21Z" fill="#fff3ce"/>
+      <g fill="white">
+        <use href="#star" transform="translate(105 64) scale(.48)"/>
+        <use href="#star" transform="translate(57 22) scale(.4)"/>
+        <circle cx="111" cy="16" r="1"/><circle cx="77" cy="53" r=".8"/>
+        <circle cx="96" cy="79" r="1"/><circle cx="63" cy="67" r="1"/>
+        <circle cx="97" cy="25" r=".8"/><circle cx="116" cy="52" r=".8"/>
+      </g>
+      <path fill="#616899" d="M0 132L65 65 85 92 94 87 124 61V144H0Z"/>
+      <path fill="#374976" d="M0 133L55 82 67 96 75 94 97 112 124 83V144H0Z"/>
+      <path fill="#202f51" d="M0 143L71 111 101 122 124 108V144H0Z"/>
+      <use href="#texture"/>
+    </g>
+  </g>
+
+  <g transform="translate(108 24)">
+    <use href="#frame"/>
+    <g clip-path="url(#crop)">
+      <rect width="124" height="144" fill="url(#sky)"/>
+      <circle cx="75" cy="44" r="26" fill="#fc5022"/>
+      <path fill="#fff1ce" d="M0 36H28L13 38H0ZM79 44L124 40V44ZM0 45L43 47H0ZM124 51H94L124 49Z"/>
+      <path stroke="#343436" stroke-width="1.2" stroke-linecap="round" d="M24 22q4 0 6 3 1-4 6-5m0 11q3-1 5 1 1-3 4-3m-27 1q2 0 4 2l3-3"/>
+      <path fill="#ed935a" d="M0 61L19 56 42 68 59 59 76 63 105 51 124 56V102H0Z"/>
+      <path fill="#607e83" d="M0 70L13 65 19 67 30 58 38 54 44 46 49 52 53 53 72 74 90 64 97 66 106 58 124 52V103H0Z"/>
+      <path fill="#fff0cf" d="M20 67L30 58 38 54 44 46 49 52 53 53 72 74 52 61 55 67 44 54 39 64 40 57Z"/>
+      <path fill="#305866" d="M0 78L13 69 37 80 55 69 74 82 95 77 124 62V110H0Z"/>
+      <path fill="#f7d396" d="M0 90H124V144H0Z"/>
+      <path fill="#457678" d="M0 70Q28 90 62 94L30 96Q41 102 70 104L11 128H0ZM124 74Q99 89 73 96L104 95Q77 103 49 106L124 118Z"/>
+      <path fill="#163f45" d="M0 88Q20 100 65 107L21 120H0ZM124 90Q102 100 57 112L104 111 62 144H124Z"/>
+      <g fill="#102e36">
+        <use href="#pine" transform="translate(3 60) scale(1.28)"/>
+        <use href="#pine" transform="translate(15 84) scale(.94)"/>
+        <use href="#pine" transform="translate(24 93) scale(.68)"/>
+        <use href="#pine" transform="translate(35 101) scale(.53)"/>
+        <use href="#pine" transform="translate(120 70) scale(1.45)"/>
+        <use href="#pine" transform="translate(108 83) scale(1.1)"/>
+        <use href="#pine" transform="translate(96 97) scale(.68)"/>
+        <use href="#pine" transform="translate(89 104) scale(.57)"/>
+        <path d="M0 103L66 125 42 144H0ZM124 110L75 122 55 144H124Z"/>
+      </g>
+      <path fill="#ffb164" d="M24 116L97 111 68 116 88 115 38 144H8L65 121Z"/>
+      <path fill="#fff2d4" d="M66 98L83 99 60 100ZM53 113L89 111 69 114ZM53 124L79 122 60 125ZM35 130L64 128 55 131Z"/>
+      <use href="#texture"/>
+    </g>
+  </g>
+</svg>
