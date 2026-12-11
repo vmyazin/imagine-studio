@@ -67,7 +67,14 @@ export function studioRoutes(repo: Repository) {
   api.post('/generations/:id/rerun', (req, res) => {
     const parent = find(req.params.id)
     if (!parent) return missing(res)
-    res.status(202).json(service.start(parent.params, parent))
+    // An optional batchSize overrides the original batch size; otherwise keep it.
+    const data = z
+      .strictObject({ batchSize: paramsSchema.shape.batchSize.removeDefault().optional() })
+      .safeParse(req.body ?? {})
+    if (!data.success) return invalid(res)
+    const params =
+      data.data.batchSize === undefined ? parent.params : { ...parent.params, batchSize: data.data.batchSize }
+    res.status(202).json(service.start(params, parent))
   })
   api.delete('/generations/:id', async (req, res) => {
     if (!(await service.remove(req.params.id))) return missing(res)

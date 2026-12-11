@@ -1,7 +1,7 @@
 import { ratioValue } from '../shared/defaults.ts'
-import { useEffect, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { ArrowDownToLine, Check, Copy, Heart, CornerUpLeft, RefreshCw, Trash2, X } from 'lucide-react'
-import type { GeneratedImage, Generation, ImageAction } from '../shared/types.ts'
+import type { GeneratedImage, Generation, GenerationParams, ImageAction } from '../shared/types.ts'
 import { smartImageFilename } from '../shared/imageName.ts'
 import { CopyPromptButton } from './CopyPromptButton.tsx'
 
@@ -13,9 +13,14 @@ export interface Actions {
   select: (value?: Selection) => void
   favorite: (g: Generation, image: GeneratedImage) => void
   remove: (g: Generation) => void
-  rerun: (g: Generation) => void
+  rerun: (g: Generation, batchSize?: GenerationParams['batchSize']) => void
   usePrompt: (g: Generation) => void
-  derive: (g: Generation, index: number, action: ImageAction) => void
+  derive: (
+    g: Generation,
+    index: number,
+    action: ImageAction,
+    batchSize?: GenerationParams['batchSize'],
+  ) => void
   useImage: (g: Generation, index: number, kind: 'style' | 'image') => void
   parent: (g: Generation) => void
   retry: (g: Generation, index: number) => void
@@ -172,7 +177,21 @@ export function Gallery({ items, actions }: { items: Generation[]; actions: Acti
   )
 }
 
-export function Lightbox({ g, image, actions }: { g: Generation; image: GeneratedImage; actions: Actions }) {
+const batchSizes = [1, 2, 4] as const
+
+export function Lightbox({
+  g,
+  image,
+  actions,
+  batchSize: initialBatchSize,
+}: {
+  g: Generation
+  image: GeneratedImage
+  actions: Actions
+  batchSize: GenerationParams['batchSize']
+}) {
+  // Starts from the current settings batch size each time the viewer opens.
+  const [batchSize, setBatchSize] = useState(initialBatchSize)
   const images = g.images.filter((i) => i.file)
   const index = images.indexOf(image)
   useEffect(() => {
@@ -220,12 +239,20 @@ export function Lightbox({ g, image, actions }: { g: Generation; image: Generate
         </div>
         <div className="creation">
           <h3>Creation Actions</h3>
+          <div role="group" aria-label="Batch size">
+            <span>Batch</span>
+            {batchSizes.map((size) => (
+              <button key={size} aria-pressed={size === batchSize} onClick={() => setBatchSize(size)}>
+                {size}
+              </button>
+            ))}
+          </div>
           <div role="group" aria-label="Vary">
             <span>Vary</span>
-            <button disabled={actions.busy} onClick={() => actions.derive(g, image.index, 'vary-subtle')}>
+            <button disabled={actions.busy} onClick={() => actions.derive(g, image.index, 'vary-subtle', batchSize)}>
               Subtle
             </button>
-            <button disabled={actions.busy} onClick={() => actions.derive(g, image.index, 'vary-strong')}>
+            <button disabled={actions.busy} onClick={() => actions.derive(g, image.index, 'vary-strong', batchSize)}>
               Strong
             </button>
           </div>
@@ -253,7 +280,7 @@ export function Lightbox({ g, image, actions }: { g: Generation; image: Generate
           </div>
           <div role="group" aria-label="More">
             <span>More</span>
-            <button disabled={actions.busy} onClick={() => actions.rerun(g)}>
+            <button disabled={actions.busy} onClick={() => actions.rerun(g, batchSize)}>
               Rerun
             </button>
             <a

@@ -216,3 +216,58 @@ it('cancels pending slots, retries one and filters, references and deletes its c
   expect(await get(batch)).toMatchObject({ status: 'error', images: [{ index: 1 }] })
   expect(await get('/images')).toEqual([])
 }, 10000)
+
+async function finished(id: string) {
+  await vi.waitFor(
+    async () => expect(((await get('/generations/' + id)) as Generation).status).toBe('done'),
+    { timeout: 8000 },
+  )
+  return (await get('/generations/' + id)) as Generation
+}
+
+it.each([1, 2, 4] as const)('varies with the chosen batch size of %i and rejects invalid sizes', async (size) => {
+  vi.stubEnv('MOCK_IMAGE_GEN', '1')
+  const parent = await finished(
+    ((await (await send('/generations', { prompt: 'orchard', batchSize: 1 })).json()) as Generation).id,
+  )
+  const path = '/generations/' + parent.id + '/images/0/actions'
+  for (const action of ['vary-subtle', 'vary-strong']) {
+    const response = await send(path, { action, batchSize: size })
+    expect(response.status).toBe(202)
+    const child = await finished(((await response.json()) as Generation).id)
+    expect(child.action).toBe(action)
+    expect(child.params.batchSize).toBe(size)
+    expect(child.images).toHaveLength(size)
+  }
+  for (const batchSize of [3, 0, '2']) {
+    expect((await send(path, { action: 'vary-subtle', batchSize })).status).toBe(400)
+  }
+  const upscale = (await (
+    await send(path, { action: 'upscale-subtle', batchSize: size })
+  ).json()) as Generation
+  expect(upscale.params.batchSize).toBe(1)
+  expect(upscale.images).toHaveLength(1)
+  await finished(upscale.id)
+}, 20000)
+
+it.each([1, 2, 4] as const)('reruns with the chosen batch size of %i', async (size) => {
+  vi.stubEnv('MOCK_IMAGE_GEN', '1')
+  const parent = await finished(
+    ((await (await send('/generations', { prompt: 'orchard', batchSize: 2 })).json()) as Generation).id,
+  )
+  const path = '/generations/' + parent.id + '/rerun'
+  const child = (await (await send(path, { batchSize: size })).json()) as Generation
+  expect(child).toMatchObject({ action: 'rerun', parentId: parent.id, params: { batchSize: size } })
+  expect(child.images).toHaveLength(size)
+  await finished(child.id)
+  for (const body of [{ batchSize: 3 }, { batchSize: '4' }, { batchSize: size, extra: true }]) {
+    expect((await send(path, body)).status).toBe(400)
+  }
+  // Without a body, reruns keep the original batch size.
+  const plain = await fetch(url + path, { method: 'POST' })
+  expect(plain.status).toBe(202)
+  const kept = (await plain.json()) as Generation
+  expect(kept.params.batchSize).toBe(2)
+  expect(kept.images).toHaveLength(2)
+  await finished(kept.id)
+}, 20000)
