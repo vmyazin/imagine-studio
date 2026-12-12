@@ -25,6 +25,7 @@ import Personalize from './Personalize.tsx'
 import Organize from './Organize.tsx'
 import { Preferences } from './Preferences.tsx'
 import Controls, { applyPreset } from './Controls.tsx'
+import ActiveFilters from './ActiveFilters.tsx'
 import { Gallery, Lightbox, type Actions, type Selection } from './Gallery.tsx'
 import { api, upload, useFeed } from './api.ts'
 
@@ -399,6 +400,7 @@ export default function App() {
                 <span>Generate</span>
               </button>
             </form>
+            <ActiveFilters params={params} open={open} toggle={() => setOpen(!open)} />
             {(preset || subjects.length + styles.length > 0) && (
               <div className="attachments">
                 {preset && (
