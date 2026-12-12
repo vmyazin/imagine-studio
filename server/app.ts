@@ -6,13 +6,17 @@ import express, { type ErrorRequestHandler } from 'express'
 import type { Settings, StudioStatus } from '../src/shared/types.ts'
 import { settingsSchema, type Repository, type StoredSettings } from './db.ts'
 import { codexLoginStatus } from './status.ts'
+import { drawThingsStatus, normalizeDrawThingsUrl, rawDrawThingsUrl } from './backends/drawThings.ts'
 
 const updateSchema = settingsSchema.partial()
 
-function publicSettings({ backend, theme, codexModel, openaiApiKey }: StoredSettings): Settings {
+function publicSettings({ backend, theme, codexModel, openaiApiKey, drawThingsUrl }: StoredSettings): Settings {
   const key = process.env.OPENAI_API_KEY?.trim() || openaiApiKey
   const result: Settings = { backend, theme, codexModel }
   if (key) result.openaiApiKeyHint = '••••' + (key.length > 8 ? key.slice(-4) : '')
+  const env = process.env.DRAW_THINGS_URL?.trim()
+  if (env) Object.assign(result, { drawThingsUrl: normalizeDrawThingsUrl(env) ?? env, drawThingsUrlFromEnv: true })
+  else if (drawThingsUrl) result.drawThingsUrl = drawThingsUrl
   return result
 }
 
@@ -32,14 +36,20 @@ export function createApp(repo: Repository, loginStatus = codexLoginStatus) {
   })
   app.use('/api', express.json({ limit: '64kb' }), studioRoutes(repo))
 
-  app.get('/api/status', async (_req, res) => {
-    const codex = await loginStatus()
-    const { backend } = repo.read().settings
+  app.get('/api/status', async (req, res) => {
+    const { backend, drawThingsUrl } = repo.read().settings
+    // Probe Draw Things only when it matters. A closed app must never stall or fail this route.
+    const probe = backend === 'draw-things' || req.query.probe === 'draw-things'
+    const [codex, drawThings] = await Promise.all([
+      loginStatus(),
+      probe ? drawThingsStatus(rawDrawThingsUrl(drawThingsUrl)) : undefined,
+    ])
     const mock = process.env.MOCK_IMAGE_GEN === '1' || backend === 'mock'
     res.json({
       backend: mock ? 'mock' : backend,
       mock,
       codex,
+      ...(drawThings && { drawThings }),
       forcedMock: process.env.MOCK_IMAGE_GEN === '1' || undefined,
     } satisfies StudioStatus)
   })
@@ -58,6 +68,7 @@ export function createApp(repo: Repository, loginStatus = codexLoginStatus) {
       Object.assign(settings, patch.data)
       if (!settings.openaiApiKey) delete settings.openaiApiKey
       if (!settings.codexModel) delete settings.codexModel
+      if (!settings.drawThingsUrl) delete settings.drawThingsUrl
     })
     res.json(publicSettings(settings))
   })

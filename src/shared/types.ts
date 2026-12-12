@@ -1,4 +1,4 @@
-export type BackendName = 'codex' | 'openai' | 'mock'
+export type BackendName = 'codex' | 'openai' | 'draw-things' | 'mock'
 
 export interface GenerationParams {
   prompt: string
@@ -71,7 +71,19 @@ export interface Settings {
   backend: BackendName
   openaiApiKeyHint?: string
   codexModel?: string
+  // Draw Things server. Present once saved or when DRAW_THINGS_URL is set.
+  drawThingsUrl?: string
+  drawThingsUrlFromEnv?: boolean
   theme: 'light' | 'dark'
+}
+
+export interface DrawThingsStatus {
+  connected: boolean
+  url: string
+  // Model currently loaded in the Draw Things app, when it reports one.
+  model?: string
+  error?: string
+  hint?: string
 }
 
 export interface StudioStatus {
@@ -79,4 +91,6 @@ export interface StudioStatus {
   mock: boolean
   forcedMock?: boolean
   codex: { loggedIn: boolean; method: string | null }
+  // Only probed while Draw Things is the selected backend (or on request).
+  drawThings?: DrawThingsStatus
 }

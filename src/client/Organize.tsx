@@ -82,6 +82,7 @@ export default function Organize({
         ['mock', 'Mock'],
         ['codex', 'Codex'],
         ['openai', 'OpenAI'],
+        ['draw-things', 'Draw Things'],
       ],
     ],
     [

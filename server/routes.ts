@@ -46,7 +46,7 @@ export function studioRoutes(repo: Repository) {
         favorite: z.enum(['true', 'false']).optional(),
         stylePresetId: z.uuid().optional(),
         aspectRatio: z.string().optional(),
-        backend: z.enum(['mock', 'openai', 'codex']).optional(),
+        backend: z.enum(['mock', 'openai', 'codex', 'draw-things']).optional(),
         action: z.enum(['imagine', 'vary', 'upscale', 'rerun']).optional(),
         sort: z.enum(['oldest', 'newest']).optional(),
       })

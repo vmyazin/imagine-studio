@@ -1,5 +1,6 @@
 import type { GenerationParams } from './types.ts'
 
+export const defaultDrawThingsUrl = 'http://127.0.0.1:7860'
 export const ratios = ['9:16', '2:3', '3:4', '1:1', '4:3', '3:2', '16:9'] as const
 export const defaults: GenerationParams = {
   prompt: '',
