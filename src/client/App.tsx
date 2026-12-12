@@ -112,7 +112,7 @@ export default function App() {
     return () => {
       active = false
     }
-  }, [settings?.backend, page])
+  }, [settings?.backend, settings?.drawThingsUrl, page])
   useEffect(() => {
     const element = header.current!
     const observer = new ResizeObserver(() => {
@@ -496,7 +496,17 @@ export default function App() {
           />
         )}
         {page === 'Settings' && settings && (
-          <Preferences settings={settings} status={status} busy={busy} save={save} />
+          <Preferences
+            settings={settings}
+            status={status}
+            busy={busy}
+            save={save}
+            refreshStatus={() =>
+              api<StudioStatus>('status?probe=draw-things')
+                .then(setStatus)
+                .catch(() => setError('Could not check backend status.'))
+            }
+          />
         )}
       </main>
     </div>

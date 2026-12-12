@@ -21,6 +21,7 @@ Vite proxies `/api` and `/images` to Express on port 8787. Stop the mock server 
 
 - **Codex subscription** is the default. Install the Codex CLI, sign in with `codex login --device-auth`, then run `npm run dev`. Check the login method in Settings. Read the integration notes below before generating.
 - **OpenAI API key** uses a separately billed API. Set `OPENAI_API_KEY` in a local `.env.local` file or enter a key in Settings. Run `npm run dev` and select OpenAI API key in Settings.
+- **Draw Things (local)** runs images on your own Mac through the [Draw Things](https://drawthings.ai) app. Open Draw Things, pick a model, then enable **Settings → API Server**, set the protocol to **HTTP** and keep port 7860. In Imagine Studio choose **Draw Things (local)** in Settings. The badge shows **Connected** and the model loaded in the app. Change the server URL there or with `DRAW_THINGS_URL` if you use another port or machine. No account, key or quota is involved. See the Draw Things notes below.
 - **Mock** can also be selected in Settings during a normal run. `npm run dev:mock` forces mock rendering regardless of the saved backend.
 
 To serve the production build locally, run `npm run build` followed by `npm start`. Open [127.0.0.1:8787](http://127.0.0.1:8787). The same environment overrides apply.
@@ -77,7 +78,8 @@ Use `.env.example` as a template. Process variables have priority over `.env.loc
 | `CODEX_BIN` | CLI command or absolute executable path, default `codex` |
 | `MOCK_IMAGE_GEN` | Set to `1` to force the mock backend |
 | `OPENAI_API_KEY` | Optional server-side key with priority over the saved key |
-| `IMAGE_CONCURRENCY` | Maximum simultaneous images per batch, defaulting to the batch size |
+| `DRAW_THINGS_URL` | Draw Things HTTP API server, default `http://127.0.0.1:7860`. Overrides the URL saved in Settings. Must start with `http://` or `https://`. |
+| `IMAGE_CONCURRENCY` | Maximum simultaneous images per batch, defaulting to the batch size (1 for Draw Things) |
 | `IMAGE_TIMEOUT_MS` | Timeout per image, default 300000 ms |
 | `DATA_DIR` | Where generations, images and settings are stored, default `./data` |
 | `PORT` | Server port, default 8787 |
@@ -92,7 +94,7 @@ Generated PNGs live at `data/images/<generationId>/<index>.png`. References live
 - `server/app.ts` and `server/routes.ts` handle settings, status, presets, multipart uploads, generations, favorites and SSE. POST a GenerationParams object to `/api/generations` to receive a running batch immediately. The server sends updated batches over `/api/events` and serves completed files under `/images`.
 - `server/generations.ts` runs parallel workers, persists each result, and records partial success. Interrupted images are marked failed on restart to avoid automatically repeating paid requests.
 - `server/promptCompiler.ts` translates controls and preset modifiers into natural-language guidance. Variety adds a different direction per image. Ordinary live requests use the nearest of 1024×1024, 1536×1024 and 1024×1536. Live upscales request the largest exact preset ratio in multiples of 16 within 3840 pixels per edge and 8,294,400 pixels total, based on the installed imagegen skill. Actual output sizes are unverified. Mock images use the requested proportions. Mock variations adjust crop and tint. Mock upscales double both dimensions with a 16-megapixel output limit. The lightbox shows actual output dimensions.
-- `server/backends/` implements the single-image contract. OpenAI uses `gpt-image-2` with `n=1`, low quality for Fast and high for Quality. It sends JSON to `/v1/images/generations` or multipart data to `/v1/images/edits` for references and reads `b64_json`. Tests mock fetch. No paid request was used to verify the integration.
+- `server/backends/` implements the single-image contract (Codex, OpenAI, Draw Things, mock). OpenAI uses `gpt-image-2` with `n=1`, low quality for Fast and high for Quality. It sends JSON to `/v1/images/generations` or multipart data to `/v1/images/edits` for references and reads `b64_json`. Tests mock fetch. No paid request was used to verify the integration.
 
 ### Local API
 
@@ -109,6 +111,22 @@ All paths below are relative to `/api`. Requests use JSON except for file upload
 | `/presets`, `/presets/:id` | GET all or one, POST to create or duplicate, PUT fields to edit and DELETE to remove |
 | `/references`, `/references/:id` | GET the reference list or image bytes. POST multipart `file` and `kind` to the collection. |
 | `/settings`, `/status`, `/events` | GET or PUT settings, GET backend status, GET event stream |
+
+### Draw Things integration
+
+Draw Things exposes an AUTOMATIC1111-style HTTP API (off by default). The adapter in `server/backends/drawThings.ts` uses three routes. It was written against the published server source (`drawthingsai/draw-things-community`, `Libraries/HTTPAPIServer`); the tests use a local stub server and no live Draw Things app was run.
+
+| Use | Request |
+| --- | --- |
+| Settings badge | `GET /sdapi/v1/options` returns the app's current configuration. The `model` field is shown. The probe times out after 1.8 s and never fails `/api/status`. |
+| Imagine, Rerun | `POST /sdapi/v1/txt2img` with `prompt`, `negative_prompt` (from the preset's avoid list), `width`, `height` and a random `seed` per image |
+| Vary, Upscale, subject reference | `POST /sdapi/v1/img2img` with the source in `init_images` and a `denoising_strength` |
+
+- **Sizes** are multiples of 64 near one megapixel for the chosen aspect ratio (for example 1024×1024, 1344×768 for 16:9, 896×1344 for 2:3). Upscales use the largest multiple-of-64 size within 2048 px per edge and about 3.2 megapixels. The reference is cover-fitted to the exact size, because Draw Things rejects an `init_images` entry that differs from `width` and `height`.
+- **Denoising strength:** Vary Subtle 0.35, Vary Strong 0.65, Upscale Subtle 0.28, Upscale Creative 0.48, subject reference 0.55.
+- **Model, sampler, steps and guidance** are not sent. Draw Things runs with whatever is selected in the app, so pick a fast model there. Unknown request keys make the server answer HTTP 422, which is why the adapter only sends the fields above.
+- **Concurrency** defaults to 1 because one local GPU renders sequentially. Set `IMAGE_CONCURRENCY` to override. The per-image `IMAGE_TIMEOUT_MS` (default 5 minutes) also applies, so raise it for large models.
+- **Limits:** style references and the Fast/Quality, Stylize and Weird controls are not used by this backend. The HTTP API has no progress or interrupt route, so **Cancel** stops waiting but an image already accepted by the app finishes there.
 
 ### Codex integration and verification
 

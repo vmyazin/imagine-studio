@@ -354,6 +354,10 @@ select, .inline input { border-radius: 10px; }
 .login span { display: flex; align-items: center; gap: 6px; font-size: 14px; }
 .login span { color: var(--secondary); }
 .login svg { color: #269974; }
+.backend-section { margin-bottom: 32px; }
+.login .offline svg { color: #c0443a; }
+.inline button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.inline button svg { width: 14px; height: 14px; }
 .notice { padding: 14px; margin-top: 20px; background: var(--selected); border-radius: 10px; }
 
 

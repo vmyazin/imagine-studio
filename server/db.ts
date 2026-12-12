@@ -2,15 +2,27 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { normalizeDrawThingsUrl } from './backends/drawThings.ts'
 import type { Generation, ReferenceImage, Settings, StylePreset } from '../src/shared/types.ts'
 
-export type StoredSettings = Omit<Settings, 'openaiApiKeyHint'> & { openaiApiKey?: string }
+export type StoredSettings = Omit<Settings, 'openaiApiKeyHint' | 'drawThingsUrlFromEnv'> & { openaiApiKey?: string }
 
 export const settingsSchema = z.strictObject({
-  backend: z.enum(['codex', 'openai', 'mock']),
+  backend: z.enum(['codex', 'openai', 'draw-things', 'mock']),
   theme: z.enum(['light', 'dark']),
   codexModel: z.string().trim().max(128).optional(),
   openaiApiKey: z.string().trim().max(1024).optional(),
+  // An empty string clears the setting. Anything else must be an http(s) URL.
+  drawThingsUrl: z
+    .string()
+    .max(512)
+    .transform((value, ctx) => {
+      if (!value.trim()) return ''
+      const url = normalizeDrawThingsUrl(value)
+      if (!url) ctx.addIssue({ code: 'custom', message: 'Use an http:// or https:// URL.' })
+      return url ?? ''
+    })
+    .optional(),
 })
 
 interface Database {

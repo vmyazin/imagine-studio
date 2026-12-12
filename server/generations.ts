@@ -15,13 +15,20 @@ import { BackendError, type ImageBackend } from './backends/index.ts'
 import { codexBackend } from './backends/codex.ts'
 import { mockBackend } from './backends/mock.ts'
 import { openaiBackend } from './backends/openai.ts'
+import {
+  drawThingsBackend,
+  drawThingsSize,
+  drawThingsUpscaleSize,
+  rawDrawThingsUrl,
+} from './backends/drawThings.ts'
 import type { Repository, StoredSettings } from './db.ts'
-import { compilePrompt, mapSize, upscaleSize } from './promptCompiler.ts'
+import { compileDiffusionPrompt, compilePrompt, mapSize, upscaleSize } from './promptCompiler.ts'
 import { smartImageFilename } from '../src/shared/imageName.ts'
 
 function selectBackend(settings: StoredSettings) {
   if (process.env.MOCK_IMAGE_GEN === '1' || settings.backend === 'mock') return mockBackend
   if (settings.backend === 'codex') return codexBackend(settings.codexModel)
+  if (settings.backend === 'draw-things') return drawThingsBackend(rawDrawThingsUrl(settings.drawThingsUrl))
   return openaiBackend(process.env.OPENAI_API_KEY?.trim() || settings.openaiApiKey)
 }
 
@@ -238,9 +245,10 @@ export class GenerationService {
     const dir = resolve(this.repo.directory, 'images', g.id)
     const { params } = g
     const controller = new AbortController()
+    // One local GPU runs one image at a time, so Draw Things defaults to sequential batches.
     const concurrency = Math.min(
       params.batchSize,
-      positiveInt(process.env.IMAGE_CONCURRENCY, params.batchSize),
+      positiveInt(process.env.IMAGE_CONCURRENCY, engine.name === 'draw-things' ? 1 : params.batchSize),
     )
     const timeout = positiveInt(process.env.IMAGE_TIMEOUT_MS, 300000)
     const queue = g.images.filter((i) => i.status === 'pending')
@@ -278,7 +286,8 @@ export class GenerationService {
     signal: AbortSignal,
   ): Promise<GeneratedImage> {
     const p = g.params
-    const size = mapSize(p.aspectRatio)
+    const drawThings = engine.name === 'draw-things'
+    const size = drawThings ? drawThingsSize(ratioValue(p.aspectRatio)) : mapSize(p.aspectRatio)
     if (engine.name === 'mock') {
       const ratio = ratioValue(p.aspectRatio)
       if (ratio > 1) size.height = Math.round(size.width / ratio)
@@ -291,14 +300,19 @@ export class GenerationService {
         size,
         engine.name === 'mock'
           ? { width: transform.width * 2, height: transform.height * 2 }
-          : upscaleSize(p.aspectRatio),
+          : drawThings
+            ? drawThingsUpscaleSize(ratioValue(p.aspectRatio))
+            : upscaleSize(p.aspectRatio),
       )
     }
+    const diffusion = drawThings ? compileDiffusionPrompt(p, g.preset) : undefined
     try {
       if (engine.name === 'mock' && size.width * size.height > 16777216)
         throw new BackendError('Mock upscales are limited to 16 megapixels.')
       const dimensions = await engine.generateOne({
-        prompt: compilePrompt(p, g.preset, index, transform?.action),
+        prompt: diffusion?.prompt ?? compilePrompt(p, g.preset, index, transform?.action),
+        negativePrompt: diffusion?.negative,
+        subjectReferenceCount: p.referenceImageIds.length,
         action: transform?.action,
         size,
         ratio: ratioValue(p.aspectRatio),

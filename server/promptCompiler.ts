@@ -28,6 +28,15 @@ export function upscaleSize(ratio: string) {
   return { width: w * step, height: h * step }
 }
 
+// Diffusion models read tags and short phrases, not instructions. Keep the
+// prompt clean and send the preset's avoid list as a real negative prompt.
+export function compileDiffusionPrompt(p: GenerationParams, preset?: StylePreset) {
+  return {
+    prompt: [p.prompt.trim(), preset?.promptModifiers.trim()].filter(Boolean).join(', '),
+    negative: preset?.negative.trim() ?? '',
+  }
+}
+
 const directions: Record<ImageAction, string> = {
   'vary-subtle':
     'Keep the composition of the first image. Make subtle variations in color, texture and light.',
