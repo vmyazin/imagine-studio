@@ -527,3 +527,34 @@ button:disabled:not(.primary) { opacity:.55; }
   color: var(--accent);
   background: var(--selected);
 }
+
+/* Subtle summary of applied generation settings under the prompt input */
+.active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 1px 7px;
+  margin: 7px 0 0 15px;
+  padding: 2px 4px;
+  max-width: calc(100% - 15px);
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 450;
+  line-height: 1.5;
+  letter-spacing: 0.005em;
+  text-align: left;
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+  transition: color 0.15s, background 0.15s;
+}
+.active-filters:hover:enabled { background: var(--hover); color: var(--secondary); }
+.active-filters .filter { white-space: nowrap; }
+.active-filters .filter-label { opacity: 0.85; }
+.active-filters .filter.modified { color: var(--ink); font-weight: 560; }
+.active-filters .filter.modified .filter-label { color: var(--secondary); font-weight: 480; opacity: 1; }
+.active-filters .sep { color: color-mix(in srgb, var(--secondary) 55%, var(--canvas)); }
+.active-filters:focus-visible { outline-offset: 1px; }
+@media (max-width: 760px) {
+  .active-filters { margin: 6px 0 0 8px; max-width: calc(100% - 8px); font-size: 11px; gap: 1px 6px; }
+}
