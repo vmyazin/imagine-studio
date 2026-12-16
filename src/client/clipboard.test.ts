@@ -1,5 +1,28 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { copyTextToClipboard } from './clipboard.ts'
+import { copyTextToClipboard, pastedImages } from './clipboard.ts'
+
+describe('pastedImages', () => {
+  const image = new File(['image'], 'screenshot.png', { type: 'image/png' })
+  const text = new File(['notes'], 'notes.txt', { type: 'text/plain' })
+  const item = { kind: 'file', type: image.type, getAsFile: () => image }
+
+  it('keeps image order and does not duplicate files also exposed as items', () => {
+    const photo = new File(['photo'], 'photo.jpg', { type: 'image/jpeg' })
+    const data = { files: [image, text, photo], items: [item] } as unknown as DataTransfer
+    expect(pastedImages(data)).toEqual([image, photo])
+  })
+
+  it('reads file items when the file list is empty and skips unavailable files', () => {
+    const items = [{ ...item, getAsFile: () => null }, item]
+    expect(pastedImages({ files: [], items } as unknown as DataTransfer)).toEqual([image])
+  })
+
+  it('leaves normal text and HTML pastes alone', () => {
+    const items = [{ kind: 'string', type: 'text/plain' }, { kind: 'string', type: 'text/html' }]
+    expect(pastedImages({ files: [], items } as unknown as DataTransfer)).toEqual([])
+    expect(pastedImages(null)).toEqual([])
+  })
+})
 
 interface FakeArea {
   value: string

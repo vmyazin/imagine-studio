@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import {
   Dice5,
   ImagePlus,
@@ -28,6 +28,7 @@ import Controls, { applyPreset } from './Controls.tsx'
 import ActiveFilters from './ActiveFilters.tsx'
 import { Gallery, Lightbox, type Actions, type Selection } from './Gallery.tsx'
 import { api, upload, useFeed } from './api.ts'
+import { pastedImages } from './clipboard.ts'
 
 const navigation = {
   Create: PaintbrushVertical,
@@ -185,10 +186,26 @@ export default function App() {
   async function attach(files: File[]) {
     if (subjects.length + styles.length + files.length > 16) throw new Error('Use up to 16 references.')
     const ids = await upload(files, 'image')
-    change({ referenceImageIds: [...subjects, ...ids] })
+    setParams((p) => ({ ...p, referenceImageIds: [...p.referenceImageIds, ...ids] }))
     navigate('Create')
     input.current?.focus()
   }
+  const pasteReference = useEffectEvent((event: ClipboardEvent) => {
+    if (event.defaultPrevented || viewing || busy) return
+    const target = event.target
+    if (target !== input.current) {
+      if (page !== 'Create') return
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select'))) return
+    }
+    const images = pastedImages(event.clipboardData)
+    if (!images.length) return
+    event.preventDefault()
+    void run(() => attach(images))
+  })
+  useEffect(() => {
+    document.addEventListener('paste', pasteReference)
+    return () => document.removeEventListener('paste', pasteReference)
+  }, [])
 
   function editReference(id: string, role?: 'image' | 'style') {
     const without = (ids: string[] = []) => ids.filter((x) => x !== id)
@@ -368,7 +385,7 @@ export default function App() {
               <button
                 type="button"
                 aria-label="Upload reference image"
-                title="Upload reference image"
+                title="Upload a reference image or paste one into the prompt"
                 disabled={busy}
                 onClick={() => file.current?.click()}
               >
@@ -377,6 +394,7 @@ export default function App() {
               <input
                 ref={input}
                 aria-label="Image prompt"
+                aria-description="Paste an image to attach it as a subject reference."
                 placeholder="What will you imagine?"
                 maxLength={4000}
                 value={params.prompt}

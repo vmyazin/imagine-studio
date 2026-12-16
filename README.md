@@ -34,7 +34,7 @@ To serve the production build locally, run `npm run build` followed by `npm star
 
 Enter a prompt and press Enter or Generate. Open the sliders to choose an aspect ratio, stylization, weirdness, variety, mode, speed and a batch of 1, 2 or 4 images. The browser remembers your controls and attachments. A default preset overrides its style controls on load.
 
-Attach PNG, JPEG or WebP images with the image button. Click a **Subject** thumbnail to change it to **Style**, or click again to switch back. Use × to detach a reference or remove the active preset. Each upload can be up to 16 MB. A request can include 16 references total, including preset pins and the source of a variation or upscale.
+Paste a copied image or screenshot into the prompt with **⌘V** on Mac or **Ctrl+V** on Windows and Linux. You can also attach PNG, JPEG or WebP images with the image button. Click a **Subject** thumbnail to change it to **Style**, or click again to switch back. Use × to detach a reference or remove the active preset. Each upload can be up to 16 MB. A request can include 16 references total, including preset pins and the source of a variation or upscale.
 
 The feed groups batches by day. Use Search to find a prompt. Each image appears as it finishes. **Cancel** stops pending work and keeps finished images. Once the batch stops, **Retry** reruns just the failed or cancelled slot on its original backend. Switch back in Settings if necessary. A full **Rerun** uses the currently selected backend. Deleting a batch also stops pending work.
 

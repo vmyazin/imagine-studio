@@ -1,3 +1,17 @@
+// Extract files synchronously while the paste event has access to the clipboard.
+// A browser can expose the same image through both files and items.
+export function pastedImages(data: DataTransfer | null): File[] {
+  if (!data) return []
+  const files = Array.from(data.files).filter((file) => file.type.startsWith('image/'))
+  if (files.length) return files
+  for (const item of Array.from(data.items)) {
+    if (item.kind !== 'file' || !item.type.startsWith('image/')) continue
+    const image = item.getAsFile()
+    if (image) files.push(image)
+  }
+  return files
+}
+
 /**
  * Copy text to the system clipboard. Prefers the async Clipboard API and falls
  * back to a hidden textarea + document.execCommand('copy') when it is missing
