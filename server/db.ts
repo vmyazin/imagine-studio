@@ -12,14 +12,14 @@ export const settingsSchema = z.strictObject({
   theme: z.enum(['light', 'dark']),
   codexModel: z.string().trim().max(128).optional(),
   openaiApiKey: z.string().trim().max(1024).optional(),
-  // An empty string clears the setting. Anything else must be an http(s) URL.
+  // An empty string clears the setting. Anything else must be an HTTP(S) or local gRPC URL.
   drawThingsUrl: z
     .string()
     .max(512)
     .transform((value, ctx) => {
       if (!value.trim()) return ''
       const url = normalizeDrawThingsUrl(value)
-      if (!url) ctx.addIssue({ code: 'custom', message: 'Use an http:// or https:// URL.' })
+      if (!url) ctx.addIssue({ code: 'custom', message: 'Use HTTP, HTTPS or local gRPC.' })
       return url ?? ''
     })
     .optional(),

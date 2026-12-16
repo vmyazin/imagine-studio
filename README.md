@@ -13,6 +13,8 @@ npm install
 npm run dev:mock
 ```
 
+If a system installation of libvips triggers a Sharp build error on macOS, run `SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm install` to use the packaged binaries.
+
 Open [localhost:5173](http://localhost:5173). Try a sample prompt or enter your own. Mock mode creates deterministic landscape and abstract prints using pngjs. It uses the prompt as a seed. Vary and Upscale work directly from the selected pixels. Ordinary mock prompts do not interpret uploaded images or subject matter.
 
 Vite proxies `/api` and `/images` to Express on port 8787. Stop the mock server before starting another mode.
@@ -21,8 +23,8 @@ Vite proxies `/api` and `/images` to Express on port 8787. Stop the mock server 
 
 - **Codex subscription** is the default. Install the Codex CLI, sign in with `codex login --device-auth`, then run `npm run dev`. Check the login method in Settings. Read the integration notes below before generating.
 - **OpenAI API key** uses a separately billed API. Set `OPENAI_API_KEY` in a local `.env.local` file or enter a key in Settings. Run `npm run dev` and select OpenAI API key in Settings.
-- **Draw Things (local)** runs images on your own Mac through the [Draw Things](https://drawthings.ai) app. Open Draw Things, pick a model, then enable **Settings → API Server**, set the protocol to **HTTP** and keep port 7860. In Imagine Studio choose **Draw Things (local)** in Settings. The badge shows **Connected** and the model loaded in the app. Change the server URL there or with `DRAW_THINGS_URL` if you use another port or machine. No account, key or quota is involved. See the Draw Things notes below.
-- **Mock** can also be selected in Settings during a normal run. `npm run dev:mock` forces mock rendering regardless of the saved backend.
+- **Draw Things (local)** runs images on your own Mac through the [Draw Things](https://drawthings.ai) app. Open Draw Things, choose a local model, then go to **Settings → Advanced → API Server**. Select **gRPC** on port **7859** for live steps or **HTTP** on port **7860** for the app’s current configuration. Choose **127.0.0.1 (localhost only)** and turn on **Enable**. Keep the app open. In Imagine Studio, select **Draw Things** in Settings, match the protocol and click **Save and check** or **Check connection** to see the active model. Change the server URL there or with `DRAW_THINGS_URL` if you use another port or machine. No account, key or quota is involved. See the Draw Things notes below.
+- Select **Use mock images** below the three backend cards in Settings to test without using credits. `npm run dev:mock` forces mock rendering regardless of the saved backend.
 
 To serve the production build locally, run `npm run build` followed by `npm start`. Open [127.0.0.1:8787](http://127.0.0.1:8787). The same environment overrides apply.
 
@@ -78,9 +80,10 @@ Use `.env.example` as a template. Process variables have priority over `.env.loc
 | `CODEX_BIN` | CLI command or absolute executable path, default `codex` |
 | `MOCK_IMAGE_GEN` | Set to `1` to force the mock backend |
 | `OPENAI_API_KEY` | Optional server-side key with priority over the saved key |
-| `DRAW_THINGS_URL` | Draw Things HTTP API server, default `http://127.0.0.1:7860`. Overrides the URL saved in Settings. Must start with `http://` or `https://`. |
+| `DRAW_THINGS_URL` | Overrides the server URL saved in Settings. Use `grpc://127.0.0.1:7859` for live progress, or an HTTP(S) URL (default `http://127.0.0.1:7860`). |
+| `DRAW_THINGS_MODEL` | Optional local gRPC model filename. Defaults to the first installed model advertised by Draw Things. |
 | `IMAGE_CONCURRENCY` | Maximum simultaneous images per batch, defaulting to the batch size (1 for Draw Things) |
-| `IMAGE_TIMEOUT_MS` | Timeout per image, default 300000 ms |
+| `IMAGE_TIMEOUT_MS` | Timeout per image, default 900000 ms for Draw Things and 300000 ms otherwise |
 | `DATA_DIR` | Where generations, images and settings are stored, default `./data` |
 | `PORT` | Server port, default 8787 |
 
@@ -114,7 +117,9 @@ All paths below are relative to `/api`. Requests use JSON except for file upload
 
 ### Draw Things integration
 
-Draw Things exposes an AUTOMATIC1111-style HTTP API (off by default). The adapter in `server/backends/drawThings.ts` uses three routes. It was written against the published server source (`drawthingsai/draw-things-community`, `Libraries/HTTPAPIServer`); the tests use a local stub server and no live Draw Things app was run.
+**Live progress over gRPC.** With the server disabled, select gRPC in Draw Things and enable the server with TLS. Re-select **127.0.0.1 (localhost only)** in the IP menu after switching protocols. On macOS, confirm `lsof -nP -iTCP:7859 -sTCP:LISTEN` shows `127.0.0.1:7859` before using it. Enable Model Browsing or set `DRAW_THINGS_MODEL` to an installed model filename in `.env.local`. In Imagine Studio choose **gRPC · Live progress** and save. The [GenerateImage stream](https://github.com/drawthingsai/draw-things-community/blob/main/Libraries/GRPC/Models/Sources/imageService/imageService.proto) reports sampling steps per image. Imagine Studio relays them through `/api/events`. Reopening the page restores the latest step. Cancelling closes the stream. The gRPC server is stateless, so this mode sends a model and uses DDIM Trailing with guidance 4 and 12 steps for Fast or 30 for Quality. Use HTTP to inherit the native app’s settings.
+
+**HTTP mode.** Draw Things exposes an AUTOMATIC1111-style HTTP API (off by default). The adapter in `server/backends/drawThings.ts` uses three routes. The automated tests use a local stub server based on the published implementation (`drawthingsai/draw-things-community`, `Libraries/HTTPAPIServer`).
 
 | Use | Request |
 | --- | --- |
@@ -125,8 +130,8 @@ Draw Things exposes an AUTOMATIC1111-style HTTP API (off by default). The adapte
 - **Sizes** are multiples of 64 near one megapixel for the chosen aspect ratio (for example 1024×1024, 1344×768 for 16:9, 896×1344 for 2:3). Upscales use the largest multiple-of-64 size within 2048 px per edge and about 3.2 megapixels. The reference is cover-fitted to the exact size, because Draw Things rejects an `init_images` entry that differs from `width` and `height`.
 - **Denoising strength:** Vary Subtle 0.35, Vary Strong 0.65, Upscale Subtle 0.28, Upscale Creative 0.48, subject reference 0.55.
 - **Model, sampler, steps and guidance** are not sent. Draw Things runs with whatever is selected in the app, so pick a fast model there. Unknown request keys make the server answer HTTP 422, which is why the adapter only sends the fields above.
-- **Concurrency** defaults to 1 because one local GPU renders sequentially. Set `IMAGE_CONCURRENCY` to override. The per-image `IMAGE_TIMEOUT_MS` (default 5 minutes) also applies, so raise it for large models.
-- **Limits:** style references and the Fast/Quality, Stylize and Weird controls are not used by this backend. The HTTP API has no progress or interrupt route, so **Cancel** stops waiting but an image already accepted by the app finishes there.
+- **Concurrency** defaults to 1 because one local GPU renders sequentially. Set `IMAGE_CONCURRENCY` to override. The per-image `IMAGE_TIMEOUT_MS` (default 15 minutes for Draw Things) also applies, so raise it for large models.
+- **Limits:** style references and the Fast/Quality, Stylize and Weird controls are unused in HTTP mode. The gallery shows queued, rendering and saving states. The HTTP API has no progress or interrupt route, so **Cancel** stops waiting but an image already accepted by the app finishes there.
 
 ### Codex integration and verification
 

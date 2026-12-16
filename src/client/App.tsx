@@ -113,7 +113,7 @@ export default function App() {
     return () => {
       active = false
     }
-  }, [settings?.backend, settings?.drawThingsUrl, page])
+  }, [settings?.backend, page])
   useEffect(() => {
     const element = header.current!
     const observer = new ResizeObserver(() => {
@@ -460,7 +460,11 @@ export default function App() {
         )}
         {page === 'Create' &&
           (filtered.length ? (
-            <Gallery items={filtered} actions={actions} />
+            <Gallery
+              items={filtered}
+              actions={actions}
+              openSettings={() => navigate('Settings')}
+            />
           ) : (
             <section className="empty">
               <img className="prints" src="/prints.svg" alt="" />

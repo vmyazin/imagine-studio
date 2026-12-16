@@ -1,4 +1,4 @@
-import type { BackendName, ImageAction } from '../../src/shared/types.ts'
+import type { BackendName, ImageAction, RenderProgress } from '../../src/shared/types.ts'
 
 export interface ImageSize {
   width: number
@@ -20,6 +20,7 @@ export interface ImageRequest {
   outFile: string
   // Position of this image within its batch (mock rendering varies siblings by it).
   index?: number
+  onProgress?: (progress: RenderProgress) => void
   signal: AbortSignal
 }
 

@@ -108,12 +108,14 @@ describe('sizes', () => {
 
 describe('URL handling', () => {
   it.each([
+    ['grpc://localhost', 'grpc://localhost:7859'],
+    ['grpc://127.0.0.1:8000/', 'grpc://127.0.0.1:8000'],
     ['http://127.0.0.1:7860', 'http://127.0.0.1:7860'],
     ['  http://localhost:7860/  ', 'http://localhost:7860'],
     ['https://mac.local:7860///', 'https://mac.local:7860'],
     ['http://127.0.0.1:7860/?a=1#x', 'http://127.0.0.1:7860'],
   ])('normalizes %s', (input, expected) => expect(normalizeDrawThingsUrl(input)).toBe(expected))
-  it.each(['', 'localhost:7860', 'ftp://127.0.0.1:7860', 'file:///etc/passwd', 'javascript:alert(1)', 'http://user:pw@127.0.0.1', 'nope'])(
+  it.each(['grpc://remote:7859', 'grpc://user@localhost', 'grpc://localhost/path', '', 'localhost:7860', 'ftp://127.0.0.1:7860', 'file:///etc/passwd', 'javascript:alert(1)', 'http://user:pw@127.0.0.1', 'nope'])(
     'rejects %j',
     (input) => expect(normalizeDrawThingsUrl(input)).toBeUndefined(),
   )
@@ -123,9 +125,9 @@ describe('URL handling', () => {
     vi.stubEnv('DRAW_THINGS_URL', ' http://127.0.0.1:1234 ')
     expect(rawDrawThingsUrl('http://127.0.0.1:9000')).toBe('http://127.0.0.1:1234')
   })
-  it('refuses a non-http URL before sending anything', async () => {
+  it('refuses an invalid URL before sending anything', async () => {
     await expect(drawThingsBackend('ftp://127.0.0.1:7860').generateOne(req)).rejects.toThrow(
-      'Draw Things URL must start with http:// or https://.',
+      'Draw Things URL must use http://, https:// or local grpc://.',
     )
     expect(seen).toEqual([])
   })

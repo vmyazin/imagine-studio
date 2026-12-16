@@ -33,7 +33,12 @@ export interface Generation {
   transform?: { action: ImageAction; width: number; height: number }
 }
 
+export type RenderProgress =
+  | { stage: 'preparing' | 'rendering' | 'saving' }
+  | { stage: 'sampling'; step: number; total: number }
+
 export interface GeneratedImage {
+  progress?: RenderProgress
   index: number
   status: 'pending' | 'done' | 'error'
   file?: string

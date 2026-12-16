@@ -9,6 +9,7 @@ import type {
   GeneratedImage,
   ImageAction,
   ReferenceImage,
+  RenderProgress,
 } from '../src/shared/types.ts'
 import { mergeStyles, ratioValue } from '../src/shared/defaults.ts'
 import { BackendError, type ImageBackend } from './backends/index.ts'
@@ -48,6 +49,7 @@ export class InvalidInput extends Error {}
 
 export class GenerationService {
   readonly events = new EventEmitter().setMaxListeners(0)
+  private progress = new Map<string, Map<number, RenderProgress>>()
   private jobs = new Map<string, { controller: AbortController; finished: Promise<void> }>()
   private repo: Repository
   private backend: typeof selectBackend
@@ -250,7 +252,8 @@ export class GenerationService {
       params.batchSize,
       positiveInt(process.env.IMAGE_CONCURRENCY, engine.name === 'draw-things' ? 1 : params.batchSize),
     )
-    const timeout = positiveInt(process.env.IMAGE_TIMEOUT_MS, 300000)
+    const timeout = positiveInt(process.env.IMAGE_TIMEOUT_MS, engine.name === 'draw-things' ? 900000 : 300000)
+    if (engine.name === 'draw-things') this.progress.set(g.id, new Map())
     const queue = g.images.filter((i) => i.status === 'pending')
     const worker = async () => {
       while (!controller.signal.aborted) {
@@ -258,6 +261,7 @@ export class GenerationService {
         if (!image) return
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeout)])
         const update = await this.generate(g, image.index, dir, engine, files, signal)
+        this.progress.get(g.id)?.delete(image.index)
         if (controller.signal.aborted) return
         this.change(g.id, (current) => {
           current.images = current.images.map((i) => (i.index === image.index ? update : i))
@@ -272,6 +276,7 @@ export class GenerationService {
         console.error('Could not persist generation progress.')
       })
       .finally(() => {
+        this.progress.delete(g.id)
         this.jobs.delete(g.id)
       })
     this.jobs.set(g.id, { controller, finished })
@@ -318,6 +323,14 @@ export class GenerationService {
         ratio: ratioValue(p.aspectRatio),
         quality: p.speed === 'fast' ? 'low' : 'high',
         referenceFiles,
+        onProgress: drawThings ? (progress) => {
+          const slots = this.progress.get(g.id)
+          if (!slots || signal.aborted) return
+          const current = this.repo.read().generations.find((item) => item.id === g.id)
+          if (!current || current.status !== 'running') return
+          slots.set(index, progress)
+          this.publish(current)
+        } : undefined,
         signal,
         index,
         outFile: resolve(dir, name),
@@ -334,8 +347,19 @@ export class GenerationService {
     }
   }
 
+  // Step updates are transient. Overlay them for SSE and reconnects without
+  // rewriting the entire on-disk library for each diffusion step.
+  snapshot(g: Generation): Generation {
+    const slots = this.progress.get(g.id)
+    if (!slots?.size) return g
+    return { ...g, images: g.images.map((image) => {
+      const progress = slots.get(image.index)
+      return progress && image.status === 'pending' ? { ...image, progress } : image
+    }) }
+  }
+
   private publish(g: Generation) {
-    this.events.emit('update', g)
+    this.events.emit('update', this.snapshot(g))
   }
 
   change(id: string, edit: (g: Generation) => void) {

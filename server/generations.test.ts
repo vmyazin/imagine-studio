@@ -230,3 +230,30 @@ it('removes one file without renumbering the remaining images', async () => {
   await service.removeImage(g.id, 1)
   expect(repo.read().generations).toEqual([])
 })
+
+it('streams per-image progress, restores snapshots and discards steps on cancel', async () => {
+  vi.stubEnv('IMAGE_CONCURRENCY', '2')
+  const pending: ImageRequest[] = []
+  const service = new GenerationService(repo, () => ({
+    name: 'draw-things',
+    generateOne(req) {
+      pending.push(req)
+      return new Promise((_, reject) => req.signal.addEventListener('abort', () => reject(req.signal.reason)))
+    },
+  }))
+  const updates: Generation[] = []
+  service.events.on('update', (g) => updates.push(g))
+  const job = service.start(params)
+  const first = { stage: 'sampling', step: 4, total: 12 } as const
+  pending[0]!.onProgress!(first)
+  pending[1]!.onProgress!({ stage: 'preparing' })
+  const current = service.snapshot(job)
+  expect(current.images.map((i) => i.progress)).toEqual([first, { stage: 'preparing' }, undefined, undefined])
+  expect(updates.at(-1)).toEqual(current)
+  expect(repo.read().generations[0]!.images[0]).not.toHaveProperty('progress')
+  await service.cancel(job.id)
+  pending[0]!.onProgress!(first)
+  expect(updates.at(-1)?.status).toBe('error')
+  expect(updates.at(-1)?.images.every((i) => !i.progress)).toBe(true)
+  expect(service.snapshot(job)).toEqual(job)
+})

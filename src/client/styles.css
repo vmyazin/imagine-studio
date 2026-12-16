@@ -252,6 +252,11 @@ article { display: grid; grid-template-columns: minmax(0,1fr) var(--rail); gap: 
   font-size: 14px;
 }
 .pending { background: linear-gradient(110deg, var(--hover) 35%, var(--line) 50%, var(--hover) 65%) right / 250% 100%; animation: pulse 1.7s infinite linear; }
+.tile:has(.render-progress) { animation: none; background: var(--hover); }
+.render-progress { display: grid; gap: 10px; width: min(70%, 185px); font-variant-numeric: tabular-nums; }
+.render-progress progress { width: 100%; height: 5px; accent-color: var(--accent); border: 0; border-radius: 5px; overflow: hidden; }
+.render-progress progress::-webkit-progress-bar { background: var(--line); }
+.render-progress progress::-webkit-progress-value { background: var(--accent); border-radius: 5px; transition: width .25s; }
 @keyframes pulse { to { background-position: left; } }
 .open, .open img, .strip img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .open { position: absolute; inset: 0; }
@@ -345,8 +350,57 @@ time { font-size: 13px; color: var(--secondary); }
 }
 .suggest { margin-top: 24px; }
 .suggest svg { width: 17px; }
-.settings { width: min(100%, 560px); margin: 56px auto; }
-.settings label, .login { display: flex; align-items: center; justify-content: space-between; margin: 28px 0; gap: 10px; }
+.settings { width: min(100%, 720px); margin: 32px auto; }
+.backend-picker { border: 0; padding: 0; margin: 26px 0; min-width: 0; }
+.backend-picker legend { font-size: 16px; font-weight: 630; padding: 0; margin-bottom: 14px; }
+.backend-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.backend-options label { position: relative; cursor: pointer; }
+.backend-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18px;
+  align-content: start;
+  align-items: center;
+  gap: 7px 11px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 14px;
+}
+.backend-card:hover { background: var(--hover); }
+.backend-card:has(:checked) { background: var(--selected); border-color: var(--accent); }
+.backend-options label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+.backend-options input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: inherit; }
+.backend-card strong { grid-column: 1 / -1; margin-top: 8px; font-size: 16px; font-weight: 650; }
+.backend-card > svg { color: var(--secondary); }
+.backend-options :checked + svg { color: var(--accent); }
+.backend-options span[id] { grid-column: 1 / -1; color: var(--secondary); font-size: 14px; line-height: 1.45; }
+.backend-options :checked ~ span[id] { color: var(--ink); }
+.mock-link {
+  grid-column: 1 / -1;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 0;
+  color: var(--secondary);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.mock-link:hover, .mock-link:has(:checked) { color: var(--ink); }
+.mock-link svg { width: 14px; height: 14px; }
+.backend-mark {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--secondary);
+  border-radius: 50%;
+}
+.backend-mark svg { visibility: hidden; width: 13px; height: 13px; stroke-width: 3; }
+:checked ~ .backend-mark { background: var(--accent); border-color: var(--accent); color: var(--canvas); }
+:checked ~ .backend-mark svg { visibility: visible; }
+.login { display: flex; align-items: center; justify-content: space-between; margin: 28px 0; gap: 10px; }
 select, .inline input { border-radius: 10px; }
 .inline { display: flex; gap: 8px; margin-top: 14px; font-size: 13px; }
 .inline input { flex: 1; min-width: 0; }
@@ -356,6 +410,32 @@ select, .inline input { border-radius: 10px; }
 .login svg { color: #269974; }
 .backend-section { margin-bottom: 32px; }
 .login .offline svg { color: #c0443a; }
+.draw-status { margin-bottom: 0; border: 0; padding-bottom: 0; flex-wrap: wrap; }
+.draw-status span { min-width: 0; overflow-wrap: anywhere; }
+.draw-protocol { display: flex; width: fit-content; margin-top: 18px; padding: 3px; border-radius: 9px; background: var(--hover); }
+.draw-protocol button { border-radius: 7px; padding: 8px 12px; font-size: 13px; color: var(--secondary); }
+.draw-protocol button[aria-pressed=true] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+.draw-setup {
+  margin: 16px 0 22px;
+  padding: 14px 16px;
+  font-size: 14px;
+  line-height: 1.55;
+  background: var(--hover);
+  border-radius: 12px;
+}
+.draw-setup summary { cursor: pointer; font-weight: 650; }
+.draw-setup ol { margin: 12px 0 0; padding-left: 22px; }
+.draw-setup li { padding-left: 4px; }
+.draw-setup li + li { margin-top: 10px; }
+.draw-setup li::marker { color: var(--accent); font-weight: 700; }
+.draw-setup strong { font-weight: 630; }
+.draw-setup a { color: inherit; text-underline-offset: 3px; font-weight: 600; white-space: nowrap; }
+.draw-setup a:hover { color: var(--accent); }
+.draw-setup svg { width: 13px; height: 13px; vertical-align: -1px; }
+.draw-connection { flex-wrap: wrap; }
+.draw-connection input[type=url] { flex: 1 1 225px; }
+.draw-connection button { min-height: 40px; }
+.metadata .draw-help { margin-top: 12px; font-size: 14px; }
 .inline button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .inline button svg { width: 14px; height: 14px; }
 .notice { padding: 14px; margin-top: 20px; background: var(--selected); border-radius: 10px; }
@@ -419,11 +499,20 @@ select, .inline input { border-radius: 10px; }
   .strip button { width: 43px; height: 43px; }
   .creation h3, .heading time { display: none; }
   .settings { margin: 24px auto; }
-  .settings label, .login { flex-wrap: wrap; }
+  .login { flex-wrap: wrap; }
   .batch { gap: 4px; }
   .row-actions { opacity: 1; }
 }
+@media (max-width: 870px) {
+  .backend-options { grid-template-columns: 1fr; gap: 8px; }
+  .backend-card { padding: 14px; row-gap: 4px; grid-template-columns: 20px minmax(0,1fr) 18px; }
+  .backend-card strong { grid-column: 2; grid-row: 1; margin: 0; font-size: 15px; }
+  .backend-options span[id] { grid-column: 2 / -1; }
+  .backend-mark { grid-column: 3; grid-row: 1; }
+  .mock-link { padding: 9px 0; }
+}
 @media (max-width: 620px) {
+  .draw-connection button { flex-grow: 1; }
   .controls { grid-template-columns: minmax(0,1fr); }
   .reset { font-size: 12px; }
   .card h3 { margin-bottom: 6px; }

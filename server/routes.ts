@@ -30,6 +30,8 @@ export function studioRoutes(repo: Repository) {
       'X-Accel-Buffering': 'no',
     })
     res.flushHeaders()
+    // Start the response body immediately, including through the Vite proxy.
+    res.write(': connected\n\n')
     const update = (g: Generation) => res.write('data: ' + JSON.stringify(g) + '\n\n')
     const deleted = (id: string) => res.write('event: deleted\ndata: ' + id + '\n\n')
     const keepAlive = setInterval(() => res.write(': ping\n\n'), 15000)
@@ -54,7 +56,7 @@ export function studioRoutes(repo: Repository) {
     if (!filters.success) return invalid(res)
     res.json(filterImages(repo.read().generations, filters.data))
   })
-  api.get('/generations', (_req, res) => res.json(repo.read().generations))
+  api.get('/generations', (_req, res) => res.json(repo.read().generations.map((g) => service.snapshot(g))))
   api.post('/generations', (req, res) => {
     const result = paramsSchema.safeParse(req.body)
     if (!result.success) return invalid(res)
@@ -62,7 +64,7 @@ export function studioRoutes(repo: Repository) {
   })
   api.get('/generations/:id', (req, res) => {
     const g = find(req.params.id)
-    return g ? res.json(g) : missing(res)
+    return g ? res.json(service.snapshot(g)) : missing(res)
   })
   api.post('/generations/:id/rerun', (req, res) => {
     const parent = find(req.params.id)

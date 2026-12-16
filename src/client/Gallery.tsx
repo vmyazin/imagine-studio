@@ -82,6 +82,26 @@ export function Favorite({ image, toggle }: { image: GeneratedImage; toggle: () 
   )
 }
 
+function RenderStatus({ image }: { image: GeneratedImage }) {
+  const progress = image.progress
+  if (!progress) return <span>Queued</span>
+  const sampling = progress.stage === 'sampling'
+  const label = sampling
+    ? 'Step ' + progress.step + ' of ' + progress.total
+    : { preparing: 'Preparing…', rendering: 'Rendering…', saving: 'Saving…' }[progress.stage]
+  return (
+    <div className="render-progress">
+      <span>{label}</span>
+      <progress
+        aria-label={'Draw Things image ' + (image.index + 1)}
+        aria-valuetext={label}
+        max={sampling ? progress.total : 1}
+        value={sampling ? progress.step : undefined}
+      />
+    </div>
+  )
+}
+
 function Tile({ g, image, actions }: { g: Generation; image: GeneratedImage; actions: Actions }) {
   if (!image.file)
     return (
@@ -97,6 +117,8 @@ function Tile({ g, image, actions }: { g: Generation; image: GeneratedImage; act
               Retry
             </button>
           </div>
+        ) : g.backend === 'draw-things' ? (
+          <RenderStatus image={image} />
         ) : (
           <span>Creating…</span>
         )}
@@ -121,7 +143,15 @@ function day(when: string) {
   return d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })
 }
 
-export function Gallery({ items, actions }: { items: Generation[]; actions: Actions }) {
+export function Gallery({
+  items,
+  actions,
+  openSettings,
+}: {
+  items: Generation[]
+  actions: Actions
+  openSettings: () => void
+}) {
   return (
     <div className="feed">
       {items.map((g, i) => (
@@ -148,6 +178,11 @@ export function Gallery({ items, actions }: { items: Generation[]; actions: Acti
             </div>
             <div className="metadata">
               <Details g={g} actions={actions} />
+              {g.backend === 'draw-things' && g.images.some((image) => image.status === 'error') && (
+                <button className="soft draw-help" onClick={openSettings}>
+                  Draw Things settings
+                </button>
+              )}
               {g.status === 'running' && (
                 <small>
                   {g.images.filter((i) => i.file).length} of {g.images.length} ready{' '}

@@ -18,7 +18,7 @@ import { saveImage } from './output.ts'
 const OPTIONS_PATH = '/sdapi/v1/options'
 
 export const DRAW_THINGS_HINT =
-  'Enable the HTTP API Server in Draw Things (Settings → API Server → Protocol: HTTP) on port 7860.'
+  'In Draw Things, open Settings → Advanced → API Server. Select HTTP, enable the server and check the port.'
 
 // Denoising strength per operation. txt2img always runs at full strength.
 export const drawThingsStrength: Record<ImageAction | 'subject', number> = {
@@ -35,6 +35,11 @@ export function normalizeDrawThingsUrl(input: string): string | undefined {
     url = new URL(input.trim())
   } catch {
     return undefined
+  }
+  if (url.protocol === 'grpc:') {
+    if (!['localhost', '127.0.0.1'].includes(url.hostname) || url.username || url.password ||
+        url.search || url.hash || (url.pathname && url.pathname !== '/')) return undefined
+    return 'grpc://' + url.hostname + ':' + (url.port || '7859')
   }
   if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password)
     return undefined
@@ -118,7 +123,7 @@ function request(
 
 function unreachable(base: string) {
   return new BackendError(
-    'Could not reach Draw Things at ' + base + '. Open Draw Things and enable Settings → API Server → HTTP.',
+    'Could not reach Draw Things at ' + base + '. In Draw Things, open Settings → Advanced → API Server and enable HTTP.',
   )
 }
 
@@ -189,7 +194,7 @@ export function drawThingsBackend(rawUrl: string): ImageBackend {
     name: 'draw-things',
     async generateOne(req) {
       const base = normalizeDrawThingsUrl(rawUrl)
-      if (!base) throw new BackendError('Draw Things URL must start with http:// or https://.')
+      if (!base) throw new BackendError('Draw Things URL must use http://, https:// or local grpc://.')
       const { signal } = req
       // Each slot gets its own seed so a batch yields different images.
       const seed = randomInt(1, 2 ** 31 - 1)
@@ -197,8 +202,16 @@ export function drawThingsBackend(rawUrl: string): ImageBackend {
       // Only subject references (and the image being varied or upscaled) can feed
       // img2img. Style references are not supported by Draw Things' HTTP API.
       const subject = (req.subjectReferenceCount ?? req.referenceFiles.length) > 0 ? req.referenceFiles[0] : undefined
+      req.onProgress?.({ stage: 'preparing' })
       const init = subject ? await initImage(subject, size, signal) : undefined
-      const body = JSON.stringify(drawThingsPayload(req, seed, init))
+      const payload = drawThingsPayload(req, seed, init)
+      if (base.startsWith('grpc://')) {
+        const { generateGrpc } = await import('./drawThingsGrpc.ts')
+        const bytes = await generateGrpc(base, payload, req)
+        return saveImage(bytes, req, { fit: true })
+      }
+      req.onProgress?.({ stage: 'rendering' })
+      const body = JSON.stringify(payload)
       let reply: Reply
       try {
         reply = await request(base, init ? '/sdapi/v1/img2img' : '/sdapi/v1/txt2img', {
@@ -232,6 +245,7 @@ export function drawThingsBackend(rawUrl: string): ImageBackend {
       const bytes = typeof first === 'string' ? Buffer.from(first.replace(/^data:image\/[\w+.-]+;base64,/, ''), 'base64') : undefined
       if (!bytes?.length) throw new BackendError('Draw Things returned no image.')
       try {
+        req.onProgress?.({ stage: 'saving' })
         return await saveImage(bytes, req, { fit: true })
       } catch (e) {
         if (signal.aborted) throw e
@@ -247,8 +261,20 @@ export async function drawThingsStatus(rawUrl: string): Promise<DrawThingsStatus
     return {
       connected: false,
       url: oneLine(rawUrl, 120),
-      error: 'The Draw Things URL must start with http:// or https://.',
+      error: 'The Draw Things URL must use http://, https:// or local grpc://.',
     }
+  if (base.startsWith('grpc://')) {
+    try {
+      const { grpcModel } = await import('./drawThingsGrpc.ts')
+      return { connected: true, url: base, model: await grpcModel(base) }
+    } catch (err) {
+      return {
+        connected: false, url: base,
+        error: err instanceof BackendError ? err.message : 'Could not connect to Draw Things via gRPC.',
+        hint: 'In Draw Things, open Settings → Advanced → API Server and enable gRPC.',
+      }
+    }
+  }
   const offline = (error: string): DrawThingsStatus => ({ connected: false, url: base, error, hint: DRAW_THINGS_HINT })
   try {
     // A fast, non-blocking probe: Settings must stay responsive when the app is closed.
