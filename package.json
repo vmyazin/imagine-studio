@@ -8,46 +8,33 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "dev": "concurrently -k -n server,client \"tsx watch server/index.ts\" \"vite\"",
-    "build": "npm run typecheck && vite build",
-    "start": "tsx server/index.ts",
+    "dev": "concurrently -k -n server,client \"npm run dev -w apps/server\" \"npm run dev -w apps/web\"",
+    "build": "npm run typecheck && npm run build -w apps/web",
+    "start": "npm start -w apps/server",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
     "lint": "eslint .",
     "test": "vitest run",
-    "dev:mock": "MOCK_IMAGE_GEN=1 npm run dev"
+    "dev:mock": "MOCK_IMAGE_GEN=1 npm run dev",
+    "desktop:dev": "npm run dev -w apps/desktop",
+    "desktop:build": "npm run build -w apps/desktop",
+    "desktop:dmg": "CI=true npm run build -w apps/desktop -- --bundles app,dmg --ci",
+    "desktop:smoke": "npm run smoke -w apps/desktop"
   },
-  "dependencies": {
-    "@cf-wasm/photon": "^0.4.0",
-    "@fontsource-variable/dm-sans": "^5.3.1",
-    "@tomsons/dt-grpc-ts": "0.0.1",
-    "dotenv": "^17.4.2",
-    "express": "^5.3.0",
-    "fflate": "^0.8.4",
-    "lucide-react": "^1.90.0",
-    "multer": "^2.5.0",
-    "pngjs": "^7.0.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "tsx": "^4.23.15",
-    "zod": "^4.6.7"
-  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/express": "^5.0.6",
-    "@types/multer": "^2.3.0",
     "@types/node": "^22.20.8",
-    "@types/pngjs": "^6.0.5",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^5.2.0",
     "concurrently": "^9.2.5",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "jiti": "^2.7.0",
     "puppeteer-core": "^24.43.1",
+    "tsx": "^4.23.15",
     "typescript": "5.9",
     "typescript-eslint": "^8.75.0",
-    "vite": "^7.3.8",
     "vitest": "^4.1.12"
   }
 }

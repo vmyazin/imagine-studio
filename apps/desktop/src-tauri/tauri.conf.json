@@ -1,0 +1,24 @@
+{
+  "productName": "Imagine Studio",
+  "version": "0.1.0",
+  "identifier": "studio.imagine.desktop",
+  "build": {
+    "beforeBuildCommand": "npm run prepare:desktop",
+    "beforeDevCommand": "npm run prepare:desktop"
+  },
+  "app": {
+    "windows": []
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "icon": ["icons/icon.icns", "icons/icon.png"],
+    "externalBin": ["binaries/node"],
+    "resources": ["runtime/"],
+    "macOS": {
+      "minimumSystemVersion": "13.5",
+      "entitlements": "Entitlements.plist",
+      "signingIdentity": "-"
+    }
+  }
+}

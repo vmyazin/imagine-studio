@@ -4,7 +4,32 @@ A local, single-user image studio built with React 19, Vite, Express and TypeScr
 
 ![Create feed with two batches of locally rendered mock images](docs/screenshots/create-feed.png)
 
-## Quick start
+## macOS app
+
+Imagine Studio runs in a Tauri 2 window with the same React interface as the browser version. The app includes its own Node.js runtime and Express server. Open the app from Finder without starting a terminal. Codex CLI and Draw Things are separate installs if you choose those backends. Use **Settings → Use mock images** to try the studio without credits.
+
+### Build on a Mac
+
+Install Xcode Command Line Tools, Rust 1.88 or newer with Cargo, and a standalone Node.js distribution with npm, such as Node 24 installed through nvm. Build on the target architecture. The packaging script copies the current Node executable and its license, and rejects Node builds that depend on Homebrew libraries.
+
+```sh
+SHARP_IGNORE_GLOBAL_LIBVIPS=1 npm ci
+npm run desktop:build
+npm run desktop:smoke
+open "apps/desktop/src-tauri/target/release/bundle/macos/Imagine Studio.app"
+```
+
+For a disk image, run `npm run desktop:dmg` and look in `apps/desktop/src-tauri/target/release/bundle/dmg/`. These builds are ad-hoc signed for local use. Public distribution needs Developer ID signing and notarization. The local build enables JIT for Node and relaxes library validation for Sharp. For distribution, sign the native libraries with the same team identity and review these entitlements.
+
+### Library and lifecycle
+
+The desktop library lives at `~/Library/Application Support/studio.imagine.desktop/`. It starts empty. The browser version continues using the repository’s `data/` directory. To copy an existing library before the first desktop launch, stop the browser server, copy `data/` to Application Support and rename the copy to `studio.imagine.desktop`. Only do this when the destination does not exist. The copy includes any API key saved in `db.json`. Keep the original as a backup.
+
+The desktop app reads optional overrides from `.env.local` in its library directory, including `CODEX_BIN` for custom CLI locations. Use an absolute `IMAGINE_DESKTOP_DATA_DIR` environment variable to choose a different desktop library at launch. Repository environment files and personal data stay out of the app bundle.
+
+Closing the window keeps generations running. Click the Dock icon to reopen it. **⌘Q** shuts down the local server and interrupts active jobs. Provider requests already accepted may still finish. The desktop server listens only on loopback, prefers port 48787 and falls back to an available port. Each launch uses a new access token shared with its WebKit window.
+
+## Browser quick start
 
 Use Node.js 22.13 or newer and npm. From the project root, try the studio without spending any quota.
 
@@ -28,7 +53,7 @@ Vite proxies `/api` and `/images` to Express on port 8787. Stop the mock server 
 
 To serve the production build locally, run `npm run build` followed by `npm start`. Open [127.0.0.1:8787](http://127.0.0.1:8787). The same environment overrides apply.
 
-**Keep this app on your own computer.** It has no user authentication. Use only trusted prompts and files, particularly with the CLI, which can run commands. Live backends receive the compiled prompt and attached references. Each image, including each rerun, can consume quota. Cancellation may not stop work already accepted by a provider.
+**Keep this app on your own computer.** The browser server has no user authentication. Use only trusted prompts and files, particularly with the CLI, which can run commands. Live backends receive the compiled prompt and attached references. Each image, including each rerun, can consume quota. Cancellation may not stop work already accepted by a provider.
 
 ## Create
 
@@ -73,7 +98,7 @@ Use the theme switch in the navigation to change between light and dark mode. Th
 
 ## Configuration and storage
 
-Use `.env.example` as a template. Process variables have priority over `.env.local`, then `.env`.
+Use `.env.example` as a template. For the browser server, process variables have priority over the root `.env.local`, then `.env`. The `PORT` and `DATA_DIR` options apply to the browser server.
 
 | Variable | Effect |
 | --- | --- |
@@ -93,11 +118,14 @@ Generated PNGs live at `data/images/<generationId>/<index>.png`. References live
 
 ## Architecture
 
-- `src/shared/` contains the models and defaults. `src/client/` contains the React UI, CSS variables, API client, EventSource subscription and polling fallback.
-- `server/app.ts` and `server/routes.ts` handle settings, status, presets, multipart uploads, generations, favorites and SSE. POST a GenerationParams object to `/api/generations` to receive a running batch immediately. The server sends updated batches over `/api/events` and serves completed files under `/images`.
-- `server/generations.ts` runs parallel workers, persists each result, and records partial success. Interrupted images are marked failed on restart to avoid automatically repeating paid requests.
-- `server/promptCompiler.ts` translates controls and preset modifiers into natural-language guidance. Variety adds a different direction per image. Ordinary live requests use the nearest of 1024×1024, 1536×1024 and 1024×1536. Live upscales request the largest exact preset ratio in multiples of 16 within 3840 pixels per edge and 8,294,400 pixels total, based on the installed imagegen skill. Actual output sizes are unverified. Mock images use the requested proportions. Mock variations adjust crop and tint. Mock upscales double both dimensions with a 16-megapixel output limit. The lightbox shows actual output dimensions.
-- `server/backends/` implements the single-image contract (Codex, OpenAI, Draw Things, mock). OpenAI uses `gpt-image-2` with `n=1`, low quality for Fast and high for Quality. It sends JSON to `/v1/images/generations` or multipart data to `/v1/images/edits` for references and reads `b64_json`. Tests mock fetch. No paid request was used to verify the integration.
+This repository uses npm workspaces with one root lockfile. Run commands from the repository root.
+
+- `apps/desktop/` contains the Tauri shell, packaging script and smoke test. The shell launches `apps/server/src/desktop.ts` as a bundled Node process and opens its local URL after the server reports readiness. The server serves the built web app, API, events and images from one origin.
+- `packages/shared/src/` contains the models and defaults. `apps/web/src/` contains the React UI, CSS variables, API client, EventSource subscription and polling fallback.
+- `apps/server/src/app.ts` and `apps/server/src/routes.ts` handle settings, status, presets, multipart uploads, generations, favorites and SSE. POST a GenerationParams object to `/api/generations` to receive a running batch immediately. The server sends updated batches over `/api/events` and serves completed files under `/images`.
+- `apps/server/src/generations.ts` runs parallel workers, persists each result, and records partial success. Interrupted images are marked failed on restart to avoid automatically repeating paid requests.
+- `apps/server/src/promptCompiler.ts` translates controls and preset modifiers into natural-language guidance. Variety adds a different direction per image. Ordinary live requests use the nearest of 1024×1024, 1536×1024 and 1024×1536. Live upscales request the largest exact preset ratio in multiples of 16 within 3840 pixels per edge and 8,294,400 pixels total, based on the installed imagegen skill. Actual output sizes are unverified. Mock images use the requested proportions. Mock variations adjust crop and tint. Mock upscales double both dimensions with a 16-megapixel output limit. The lightbox shows actual output dimensions.
+- `apps/server/src/backends/` implements the single-image contract (Codex, OpenAI, Draw Things, mock). OpenAI uses `gpt-image-2` with `n=1`, low quality for Fast and high for Quality. It sends JSON to `/v1/images/generations` or multipart data to `/v1/images/edits` for references and reads `b64_json`. Tests mock fetch. No paid request was used to verify the integration.
 
 ### Local API
 
@@ -119,7 +147,7 @@ All paths below are relative to `/api`. Requests use JSON except for file upload
 
 **Live progress over gRPC.** With the server disabled, select gRPC in Draw Things and enable the server with TLS. Re-select **127.0.0.1 (localhost only)** in the IP menu after switching protocols. On macOS, confirm `lsof -nP -iTCP:7859 -sTCP:LISTEN` shows `127.0.0.1:7859` before using it. Enable Model Browsing or set `DRAW_THINGS_MODEL` to an installed model filename in `.env.local`. In Imagine Studio choose **gRPC · Live progress** and save. The [GenerateImage stream](https://github.com/drawthingsai/draw-things-community/blob/main/Libraries/GRPC/Models/Sources/imageService/imageService.proto) reports sampling steps per image. Imagine Studio relays them through `/api/events`. Reopening the page restores the latest step. Cancelling closes the stream. The gRPC server is stateless, so this mode sends a model and uses DDIM Trailing with guidance 4 and 12 steps for Fast or 30 for Quality. Use HTTP to inherit the native app’s settings.
 
-**HTTP mode.** Draw Things exposes an AUTOMATIC1111-style HTTP API (off by default). The adapter in `server/backends/drawThings.ts` uses three routes. The automated tests use a local stub server based on the published implementation (`drawthingsai/draw-things-community`, `Libraries/HTTPAPIServer`).
+**HTTP mode.** Draw Things exposes an AUTOMATIC1111-style HTTP API (off by default). The adapter in `apps/server/src/backends/drawThings.ts` uses three routes. The automated tests use a local stub server based on the published implementation (`drawthingsai/draw-things-community`, `Libraries/HTTPAPIServer`).
 
 | Use | Request |
 | --- | --- |
@@ -148,7 +176,11 @@ The adapter starts one ephemeral `codex exec` per image in a fresh directory, at
 | `npm run typecheck` | Typecheck client and server |
 | `npm run lint` | Check TypeScript and React Hooks |
 | `npm test` | Run offline Vitest unit and HTTP integration tests |
-| `npm run build` | Typecheck both projects and bundle the client into `dist/` |
+| `npm run build` | Typecheck both projects and bundle the client into `apps/web/dist/` |
+| `npm run desktop:dev` | Build the web app and launch Tauri in debug mode. Restart to pick up changes |
+| `npm run desktop:build` | Bundle the standalone Mac app |
+| `npm run desktop:dmg` | Build the app and a disk image |
+| `npm run desktop:smoke` | Verify the release bundle outside the checkout with an isolated mock library |
 
 After `npm run build`, run `node scripts/screenshot.mjs`. It starts an isolated mock Express server with a temporary database and a stub login check. It seeds three presets, pinned references, favorites, a variation and an upscale. Headless `/usr/bin/google-chrome` captures the six 1440×900 views in `docs/screenshots/`. The script leaves your local library untouched.
 

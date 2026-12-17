@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import puppeteer from 'puppeteer-core'
-import { createApp } from '../server/app.ts'
-import { openRepository } from '../server/db.ts'
+import { createApp } from '../apps/server/src/app.ts'
+import { openRepository } from '../apps/server/src/db.ts'
 
 process.env.MOCK_IMAGE_GEN = '1'
 delete process.env.OPENAI_API_KEY

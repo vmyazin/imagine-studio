@@ -7,3 +7,7 @@ data/
 *.log
 coverage/
 *.tsbuildinfo
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/binaries/
+apps/desktop/src-tauri/runtime/

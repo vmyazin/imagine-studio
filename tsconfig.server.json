@@ -6,5 +6,5 @@
     "moduleResolution": "NodeNext",
     "types": ["node"]
   },
-  "include": ["server", "src/shared", "*.config.ts"]
+  "include": ["apps/server/src", "packages/shared/src", "apps/web/vite.config.ts", "*.config.ts"]
 }

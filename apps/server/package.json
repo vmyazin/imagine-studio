@@ -1,0 +1,27 @@
+{
+  "name": "@imagine-studio/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts"
+  },
+  "dependencies": {
+    "@imagine-studio/shared": "*",
+    "@cf-wasm/photon": "^0.4.0",
+    "@tomsons/dt-grpc-ts": "0.0.1",
+    "dotenv": "^17.4.2",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "pngjs": "^7.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
+    "@types/pngjs": "^6.0.5",
+    "fflate": "^0.8.4",
+    "tsx": "^4.23.15"
+  }
+}

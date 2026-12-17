@@ -1,0 +1,16 @@
+{
+  "name": "@imagine-studio/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare:desktop": "node prepare.mjs",
+    "dev": "tauri dev --no-watch",
+    "build": "tauri build",
+    "smoke": "node smoke.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "esbuild": "^0.28.2"
+  }
+}
